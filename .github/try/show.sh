@@ -8,7 +8,7 @@ for f in "$@"; do
   base64 < /tmp/show.webp | tr -d '\n' | fold -w 3900 > /tmp/show.txt; echo >> /tmp/show.txt
   part=0
   while read -r line; do
-    [ -n "$line" ] && echo "::${levels[$((n / 10))]} title=picture $(basename "$f") $part::$line"
+    [ -n "$line" ] && echo "::${levels[$((n / 10))]} title=picture $TAG$(basename "$f") $part::$line"
     part=$((part + 1)); n=$((n + 1))
   done < /tmp/show.txt
 done

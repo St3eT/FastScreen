@@ -1,5 +1,5 @@
 # Helpers for the trials on a Mac.
-say() { echo "::notice title=mac::$*"; }
+say() { echo "::notice title=${TAG}mac::$*"; }
 # Runs a command for at most $1 seconds.
 limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
 # Tells where the process $1 is waiting.

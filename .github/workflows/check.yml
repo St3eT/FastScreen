@@ -3,7 +3,7 @@ name: Check
 
 on:
   push:
-    branches: ["**"]
+    branches: ["**", "!feat/mac"]
 
 # A newer push replaces a run that has not finished.
 concurrency:

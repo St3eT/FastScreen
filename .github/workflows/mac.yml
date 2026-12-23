@@ -1,0 +1,46 @@
+name: Mac
+# Only the trial on a Mac, on whichever kind GitHub has free.
+on:
+  push:
+    branches: [feat/mac]
+permissions:
+  contents: read
+concurrency:
+  group: mac-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  try:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel, macos-26]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    env:
+      TAG: ${{ matrix.os }}-
+      FASTSCREEN_PICTURES: ${{ github.workspace }}/pictures
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build on Mac
+        if: '!cancelled()'
+        timeout-minutes: 20
+        run: |
+          mkdir pictures
+          which ffprobe || brew install -q ffmpeg
+          cargo build --locked --config profile.dev.opt-level=2
+          cargo test --locked --test screen --no-run
+      - name: Pictures and video on Mac
+        if: '!cancelled()'
+        timeout-minutes: 6
+        run: bash .github/try/mac-screen.sh
+      - name: Try it on Mac
+        if: '!cancelled()'
+        timeout-minutes: 6
+        run: bash .github/try/mac.sh
+      - name: Pictures from Mac
+        if: '!cancelled()'
+        run: bash .github/try/show.sh pictures/try-*.png ~/Pictures/FastScreen/*.png ~/Movies/FastScreen/*.mp4 pictures/selection.png
+      - name: Package
+        if: '!cancelled()'
+        timeout-minutes: 20
+        run: bash .github/package.sh

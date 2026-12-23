@@ -31,6 +31,8 @@ jobs:
           echo "$PWD/tools" >> "$GITHUB_PATH"
           cargo build --locked --config profile.dev.opt-level=2
           cargo test --locked --test screen --no-run
+          cargo test --locked --lib 2>&1 | tee test.log || true
+          echo "::notice title=${TAG}mac::tests: $(grep -aE 'panicked at|test result' -A2 test.log | head -30 | tr '\n' '|')"
       - name: Pictures and video on Mac
         if: '!cancelled()'
         timeout-minutes: 6
@@ -41,7 +43,7 @@ jobs:
         run: bash .github/try/mac.sh
       - name: Pictures from Mac
         if: '!cancelled()'
-        run: bash .github/try/show.sh pictures/try-{idle,dragged,recording}.png ~/Pictures/FastScreen/*.png ~/Movies/FastScreen/*.mp4
+        run: bash .github/try/show.sh pictures/try-{recording,pinned,closed}.png ~/Pictures/FastScreen/*.png ~/Movies/FastScreen/*.mp4
       - name: Package
         if: '!cancelled()'
         timeout-minutes: 20

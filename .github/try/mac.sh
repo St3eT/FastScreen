@@ -8,6 +8,7 @@ shot() { limit 15 screencapture -x "$out/try-$1.png" || say "no picture $1"; }
 dir="$HOME/Library/Application Support/FastScreen"; mkdir -p "$dir"
 echo 'first_run_done = true' > "$dir/settings.toml"
 swiftc -o /tmp/drag .github/try/drag.swift
+swiftc -o /tmp/pin .github/try/pin.swift 2> /tmp/pin.txt || say "pin: $(grep error: /tmp/pin.txt | tr '\n' '|')"
 swiftc -o /tmp/press .github/try/press.swift
 log="$HOME/Library/Logs/FastScreen.log"
 shown() { grep -c 'selection shown' "$log" 2>/dev/null; }
@@ -32,6 +33,11 @@ if ! grep -q 'Video saved' "$log"; then
   limit 10 "$exe"; sleep 4
   say "after another start: $(ready)"
 fi
+limit 10 "$exe"; sleep 3; limit 60 /tmp/drag; sleep 1
+keys 'keystroke "p"'; sleep 2
+moved=$(limit 20 /tmp/pin); shot pinned
+closed=$(limit 20 /tmp/pin close); shot closed
+say "pin: $moved $closed"
 say "alive: $(kill -0 $pid && echo yes || echo no)"
 say "files: $(find ~/Pictures/FastScreen ~/Movies/FastScreen -type f -size +1k 2>&1 | tr '\n' ' ')"
 stack $pid

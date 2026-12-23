@@ -8,7 +8,7 @@ printf 'first_run_done = true\nhotkey_key = 83\nhotkey_modifiers = 6\n' > $XDG_C
 shot() { import -window root "$out/try-$1.png"; }
 say() { echo "::notice title=linux::$*"; }
 openbox & sleep 1
-ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x800 -frames:v 1 /tmp/back.png && feh --bg-center /tmp/back.png
+ffmpeg -v error -y -f lavfi -i testsrc2=s=1280x800 -frames:v 1 /tmp/back.png && qrencode -s 5 -o /tmp/code.png https://example.com/fastscreen && convert /tmp/back.png /tmp/code.png -geometry +230+180 -composite /tmp/back.png && feh --bg-center /tmp/back.png
 "$exe" --background & pid=$!
 sleep 4
 "$exe"                       # the second copy opens the selection
@@ -21,6 +21,14 @@ xdotool mousemove 200 150 mousedown 1 mousemove 500 300 mousemove 840 510 mouseu
 sleep 1; xdotool key r; sleep 4; shot recording
 xdotool key ctrl+shift+s; sleep 4   # stops it
 shot end
+select_code() { xdotool key ctrl+shift+s; sleep 2; xdotool mousemove 200 150 mousedown 1 mousemove 300 300 mousemove 500 450 mouseup 1; sleep 2; }
+select_code; shot code
+xdotool mousemove 345 568 click 1; sleep 1
+say "code: $(timeout 5 xclip -selection clipboard -o)"
+select_code; xdotool key p; sleep 2; shot pinned
+xdotool mousemove 350 400 mousedown 1 mousemove 450 400 mousemove 750 500 mouseup 1; sleep 1
+xdotool click --repeat 3 --delay 200 5; sleep 1; shot moved
+xdotool click 3; sleep 1; shot closed
 say "alive: $(kill -0 $pid && echo yes || echo no)"
 say "files: $(find ~/Pictures/FastScreen ~/Videos/FastScreen -type f -size +1k 2>&1 | tr '\n' ' ')"
 say "video: $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 ~/Videos/FastScreen/*.mp4 2>&1 | tr '\n' ' ')"

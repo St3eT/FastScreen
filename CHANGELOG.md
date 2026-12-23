@@ -4,13 +4,10 @@ Every version has its own section here. Its text becomes the description of the 
 
 ## 1.5.0
 
+- Preview for Mac with macOS 15 or newer: screenshots, drawing and video with sound. **It has only been tested automatically, not by a person on a real Mac**, so please report what does not work. How to start it is in the README.
 - Pin a screenshot to the desktop: press **P** or the pin button, and the selected picture stays in a small window above the others. Drag it to move it and turn the wheel to make it smaller. Buttons under the mouse copy, save and close it, and the right button closes it too.
 - Show clicks and shortcuts in a video, for example for a tutorial. A circle marks each click and shortcuts such as Ctrl+C are written at the bottom. **It is always off, and you turn it on for one recording only.** Only shortcuts and function keys are shown, ordinary typing is not. Windows only for now.
 - QR codes: select one, and its text appears with a button to copy it or, for a web address, to open it. Nothing opens by itself.
-
-## 1.4.0
-
-- Preview for Mac with macOS 15 or newer: screenshots, drawing and video with sound. **It has only been tested automatically, not by a person on a real Mac**, so please report what does not work. How to start it is in the README.
 - Trim a finished video and save the part you want as a new video or as a GIF. Open it with **Edit last video…** in the tray menu, or turn on **Edit after recording** in the video options. The original always stays. Windows only for now.
 - Record one window: click it instead of dragging an area. The video follows the window when it moves and does not show what covers it. Windows only for now.
 - Camera: a small picture from your camera over the recorded area, which you can drag. It is off until you choose a camera in the video options. Windows only for now, and **not yet tested with a real camera**.

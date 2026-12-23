@@ -41,7 +41,7 @@ jobs:
         if: runner.os == 'Linux' && !cancelled()
         run: |
           sudo apt-get update -qq
-          sudo apt-get install -yqq xvfb xdotool openbox feh imagemagick ffmpeg dbus-x11 pulseaudio pulseaudio-utils gdb gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav > /dev/null
+          sudo apt-get install -yqq xvfb xdotool openbox feh imagemagick qrencode xclip ffmpeg dbus-x11 pulseaudio pulseaudio-utils gdb gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav > /dev/null
           cargo build --locked --config profile.dev.opt-level=2
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=test > /dev/null
@@ -50,7 +50,7 @@ jobs:
           xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session bash .github/try/linux.sh
       - name: Pictures from Linux
         if: runner.os == 'Linux' && !cancelled()
-        run: bash .github/try/show.sh pictures/try-*.png ~/Pictures/FastScreen/*.png ~/Videos/FastScreen/*.mp4 pictures/selection.png
+        run: bash .github/try/show.sh pictures/try-{code,pinned,moved,closed}.png ~/Pictures/FastScreen/*.png ~/Videos/FastScreen/*.mp4
       - name: Package
         if: runner.os != 'Windows' && !cancelled()
         run: bash .github/package.sh

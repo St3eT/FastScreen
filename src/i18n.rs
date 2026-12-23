@@ -47,7 +47,15 @@ impl Lang {
                 Lang::Es => include_str!("../locales/es.toml"),
             };
             let table: toml::Table = source.parse().expect("built-in texts are valid");
-            table.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_owned()))).collect()
+            let mut texts: Texts = table.into_iter().filter_map(|(k, v)| Some((k, v.as_str()?.to_owned()))).collect();
+            // Texts that differ outside Windows, on one system or on all others.
+            for ending in ["_other", if cfg!(target_os = "macos") { "_macos" } else { "_linux" }] {
+                if !cfg!(windows) {
+                    let special: Vec<_> = texts.iter().filter_map(|(k, v)| Some((k.strip_suffix(ending)?.to_owned(), v.clone()))).collect();
+                    texts.extend(special);
+                }
+            }
+            texts
         })
     }
 }

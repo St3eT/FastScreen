@@ -21,6 +21,7 @@ pub enum Command {
     Quit,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Entry {
     Item { text: String, checked: bool, command: Command },
     Submenu(&'static str, Vec<Entry>),

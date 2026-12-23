@@ -53,7 +53,8 @@ pub struct Hotkey {
 
 impl Default for Hotkey {
     fn default() -> Self {
-        Self { modifiers: 0, vk: 0x2C } // PrtSc
+        // Cmd+Shift+2, because Macs have no PrtSc, else PrtSc.
+        if cfg!(target_os = "macos") { Self { modifiers: 12, vk: 0x32 } } else { Self { modifiers: 0, vk: 0x2C } }
     }
 }
 
@@ -231,7 +232,7 @@ mod tests {
     #[test]
     fn missing_file_gives_the_documented_defaults() {
         let s = load(&Temp::new("missing", None).file());
-        assert_eq!(s.hotkey, Hotkey { modifiers: 0, vk: 0x2C });
+        assert_eq!(s.hotkey, Hotkey::default());
         assert_eq!((s.image_format, s.jpeg_quality, s.theme), (ImageFormat::Png, 90, ThemeChoice::System));
         assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0 });
         assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done && s.updates);

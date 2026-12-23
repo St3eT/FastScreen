@@ -169,14 +169,14 @@ mod tests {
     fn release_is_read_only_when_complete_and_from_our_page() {
         let hash = "AB".repeat(32);
         let digest = format!("\"sha256:{hash}\"");
-        let url = format!("{PREFIX}v1.2.0/FastScreen.exe");
-        let r = parse(&release("v1.2.0", "FastScreen.exe", &digest, &url), PREFIX).unwrap();
+        let url = format!("{PREFIX}v1.2.0/{ASSET}");
+        let r = parse(&release("v1.2.0", ASSET, &digest, &url), PREFIX).unwrap();
         assert_eq!((r.version.as_str(), r.url.as_str(), r.sha256.as_str()), ("1.2.0", url.as_str(), hash.to_lowercase().as_str()));
 
         assert!(parse(&release("v1.2.0", "Other.exe", &digest, &url), PREFIX).is_none(), "no program");
-        assert!(parse(&release("v1.2.0", "FastScreen.exe", "null", &url), PREFIX).is_none(), "no digest");
-        assert!(parse(&release("v1.2.0", "FastScreen.exe", "\"sha256:12\"", &url), PREFIX).is_none(), "short digest");
-        assert!(parse(&release("v1.2.0", "FastScreen.exe", &digest, "https://example.com/FastScreen.exe"), PREFIX).is_none(), "elsewhere");
+        assert!(parse(&release("v1.2.0", ASSET, "null", &url), PREFIX).is_none(), "no digest");
+        assert!(parse(&release("v1.2.0", ASSET, "\"sha256:12\"", &url), PREFIX).is_none(), "short digest");
+        assert!(parse(&release("v1.2.0", ASSET, &digest, "https://example.com/FastScreen.exe"), PREFIX).is_none(), "elsewhere");
         assert!(parse("{\"message\":\"API rate limit exceeded\"}", PREFIX).is_none());
         assert!(parse("<html>", PREFIX).is_none());
     }

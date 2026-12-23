@@ -215,7 +215,7 @@ fn conclude(session: &Session, path: &Path, result: Res<()>, finalized: Res<()>)
 fn prepare(request: &RecordRequest) -> Res<(video::Source, encoder::Encoder)> {
     let o = &request.options;
     let (w, h) = video_size(request.region.w, request.region.h, MAX_VIDEO);
-    let source = video::Source::start(request.monitor, request.region, (w, h), o.cursor)?;
+    let source = video::Source::start(request.monitor, request.region, (w, h), o.cursor, o.fps)?;
     let pixels = f64::from(w) * f64::from(h) * f64::from(o.fps);
     let (bits, audio_bytes) = match o.quality {
         Quality::High => (0.15, 24_000),

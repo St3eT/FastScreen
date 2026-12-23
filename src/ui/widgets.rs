@@ -121,6 +121,11 @@ impl UiState {
     pub fn stop_listening(&mut self) {
         self.listening = None;
     }
+
+    /// Whether the user is choosing a shortcut.
+    pub fn is_listening(&self) -> bool {
+        self.listening.is_some()
+    }
 }
 
 impl<'a> Ui<'a> {

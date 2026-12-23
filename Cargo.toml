@@ -19,8 +19,44 @@ toml = "1"
 software = ["dep:cosmic-text", "dep:tiny-skia"]
 
 [target.'cfg(not(windows))'.dependencies]
+arboard = "3.7"
 cosmic-text = "0.19"
+global-hotkey = "0.11"
+libc = "0.2"
+raw-window-handle = "0.6"
+serde_json = "1"
+sha2 = "0.11"
+signal-hook = "0.4"
+softbuffer = { version = "0.4", default-features = false, features = ["x11", "x11-dlopen"] }
 tiny-skia = "0.12"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+ashpd = { version = "0.14", features = ["screenshot", "screencast", "settings"] }
+notify-rust = "4.19"
+rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
+tokio = { version = "1", features = ["rt"] }
+tray-icon = { version = "0.29", default-features = false, features = ["ksni"] }
+winit = { version = "0.30", default-features = false, features = ["x11", "rwh_06"] }
+x11rb = { version = "0.13", features = ["randr", "resource_manager"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6"
+dispatch2 = "0.3"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-av-foundation = { version = "0.3", features = ["objc2-core-media", "objc2-core-video"] }
+objc2-avf-audio = "0.3"
+objc2-core-audio-types = "0.3"
+objc2-core-foundation = "0.3"
+objc2-core-graphics = "0.3"
+objc2-core-media = "0.3"
+objc2-core-video = "0.3"
+objc2-foundation = "0.3"
+objc2-screen-capture-kit = "0.3"
+objc2-user-notifications = "0.3"
+rfd = "0.18"
+tray-icon = { version = "0.29", default-features = false }
+winit = { version = "0.30", default-features = false, features = ["rwh_06"] }
 
 [target.'cfg(windows)'.dependencies]
 cosmic-text = { version = "0.19", optional = true }

@@ -59,6 +59,25 @@ pub fn encode(image: &Image, format: ImageFormat, jpeg_quality: u8) -> io::Resul
     Ok(out)
 }
 
+/// Reads a PNG picture. Transparency is kept.
+pub fn decode(png: &[u8]) -> io::Result<Image> {
+    let mut d = png::Decoder::new(io::Cursor::new(png));
+    d.set_transformations(png::Transformations::normalize_to_color8() | png::Transformations::ALPHA);
+    let mut reader = d.read_info()?;
+    let mut data = vec![0; reader.output_buffer_size().ok_or_else(|| io::Error::other("the picture is too large"))?];
+    let info = reader.next_frame(&mut data)?;
+    data.truncate(info.buffer_size());
+    let bgra = match info.color_type {
+        png::ColorType::Rgba => {
+            data.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p.swap(0, 2));
+            data
+        }
+        png::ColorType::GrayscaleAlpha => data.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
+        other => return Err(io::Error::other(format!("unexpected picture: {other:?}"))),
+    };
+    Ok(Image { w: info.width, h: info.height, bgra })
+}
+
 pub fn save(image: &Image, path: &Path, format: ImageFormat, jpeg_quality: u8) -> io::Result<()> {
     let bytes = encode(image, format, jpeg_quality)?;
     if let Some(dir) = path.parent() {
@@ -118,8 +137,16 @@ mod tests {
     }
 
     #[test]
+    fn png_reads_back_the_same() {
+        let i = desktop().crop(Rect { x: -2, y: -1, w: 3, h: 2 });
+        let back = decode(&encode(&i, ImageFormat::Png, 0).unwrap()).unwrap();
+        assert_eq!((back.w, back.h, back.bgra), (3, 2, i.bgra));
+        assert!(decode(b"GIF89a").is_err());
+    }
+
+    #[test]
     fn unwritable_folder_is_an_error() {
         let i = desktop().crop(Rect { x: -2, y: -1, w: 1, h: 1 });
-        assert!(save(&i, Path::new(r"Q:\nowhere\a.png"), ImageFormat::Png, 90).is_err());
+        assert!(save(&i, Path::new(if cfg!(windows) { r"Q:\nowhere\a.png" } else { "/nowhere/a.png" }), ImageFormat::Png, 90).is_err());
     }
 }

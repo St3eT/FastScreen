@@ -7,6 +7,14 @@ use crate::ui::widgets::{MOD_ALT, MOD_CONTROL, MOD_SHIFT, MOD_WIN};
 pub use crate::platform::hotkey::{is_free, register, unregister};
 
 const PRINT_SCREEN: u32 = 0x2C;
+const ALT: &str = if cfg!(target_os = "macos") { "Option" } else { "Alt" };
+const WIN: &str = if cfg!(windows) {
+    "Win"
+} else if cfg!(target_os = "macos") {
+    "Cmd"
+} else {
+    "Super"
+};
 
 #[derive(Debug)]
 pub struct HotkeyTaken;
@@ -19,7 +27,7 @@ pub fn is_usable(h: Hotkey) -> bool {
 }
 
 pub fn label_of(h: Hotkey) -> String {
-    let mut parts: Vec<String> = [(MOD_CONTROL, "Ctrl"), (MOD_ALT, "Alt"), (MOD_SHIFT, "Shift"), (MOD_WIN, "Win")]
+    let mut parts: Vec<String> = [(MOD_CONTROL, "Ctrl"), (MOD_ALT, ALT), (MOD_SHIFT, "Shift"), (MOD_WIN, WIN)]
         .into_iter()
         .filter(|(m, _)| h.modifiers & m != 0)
         .map(|(_, name)| name.to_owned())
@@ -39,7 +47,7 @@ mod tests {
 
     #[test]
     fn labels_read_like_on_a_keyboard() {
-        for (modifiers, vk, label) in [(0, 0x2C, "PrtSc"), (6, 0x53, "Ctrl+Shift+S"), (1, 0x70, "Alt+F1"), (8, 0x31, "Win+1")] {
+        for (modifiers, vk, label) in [(0, 0x2C, "PrtSc"), (6, 0x53, "Ctrl+Shift+S"), (1, 0x70, &format!("{ALT}+F1")), (8, 0x31, &format!("{WIN}+1"))] {
             assert_eq!(label_of(Hotkey { modifiers, vk }), label);
         }
     }

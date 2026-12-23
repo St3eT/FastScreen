@@ -100,7 +100,7 @@ pub struct Source {
 
 impl Source {
     /// `size` is the size of the video; a region one pixel larger is cropped to it.
-    pub fn start(monitor: isize, region: Rect, size: (u32, u32), cursor: bool) -> Res<Self> {
+    pub fn start(monitor: isize, region: Rect, size: (u32, u32), cursor: bool, _fps: u32) -> Res<Self> {
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut info) }.as_bool() {
             return Err("the monitor is gone".into());

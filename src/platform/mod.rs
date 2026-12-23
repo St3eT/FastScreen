@@ -6,11 +6,15 @@ mod windows;
 #[cfg(windows)]
 pub use self::windows::*;
 
-// Other systems compile, but cannot do anything yet.
-#[cfg(not(windows))]
-mod unsupported;
-#[cfg(not(windows))]
-pub use self::unsupported::*;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use self::linux::*;
+
+#[cfg(target_os = "macos")]
+mod macos;
+#[cfg(target_os = "macos")]
+pub use self::macos::*;
 
 /// What the system tells the program. Delivered on the main thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

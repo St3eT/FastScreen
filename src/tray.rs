@@ -2,6 +2,7 @@
 
 use crate::hotkey::label_of;
 use crate::i18n::{Lang, t, tf};
+use crate::platform::clip;
 use crate::platform::install::is_installed;
 use crate::settings::{Settings, ThemeChoice};
 
@@ -12,6 +13,7 @@ pub enum Command {
     Select,
     OpenImages,
     OpenVideos,
+    EditVideo,
     Settings,
     Language(Option<Lang>),
     Theme(ThemeChoice),
@@ -54,6 +56,9 @@ pub fn menu(settings: &Settings, autostart: bool, update: Option<&str>) -> Vec<E
         checked(t("menu_autostart"), autostart, Command::Autostart),
         Entry::Line,
     ];
+    if clip::AVAILABLE {
+        menu.insert(4, item(t("menu_edit"), Command::EditVideo));
+    }
     if let Some(version) = update {
         menu.push(item(tf("menu_update", &[("version", version)]), Command::Update));
     }

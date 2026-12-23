@@ -32,7 +32,7 @@ fn recording_has_the_right_size_length_and_sound() {
     let region = Rect { x: m.rect.x + 40, y: m.rect.y + 60, w: 641, h: 360 };
     let options = RecordOptions { system_audio: true, ..Default::default() };
     let (tx, rx) = channel();
-    let r = Recorder::start(RecordRequest { region, monitor: m.handle, options, path: path.clone() }, move |e| {
+    let r = Recorder::start(RecordRequest { region, monitor: m.handle, window: None, options, path: path.clone() }, move |e| {
         let _ = tx.send(e);
     })
     .unwrap();

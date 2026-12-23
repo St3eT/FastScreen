@@ -4,6 +4,7 @@ use std::path::PathBuf;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
+use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Performance::*;
@@ -15,7 +16,7 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{BOOL, GUID, Result, w};
 
-use crate::geometry::{MonitorInfo, Rect};
+use crate::geometry::{MIN_VIDEO, MonitorInfo, Rect, WindowInfo};
 use crate::naming::LocalTime;
 use crate::screenshot::Frozen;
 use crate::timeline::SECOND;
@@ -156,6 +157,40 @@ pub fn grab() -> Result<Frozen> {
         let _ = DeleteDC(memory);
         ReleaseDC(None, screen);
         result
+    }
+}
+
+/// Windows of other programs that can be recorded, the top one first.
+pub fn windows() -> Vec<WindowInfo> {
+    unsafe extern "system" fn add(hwnd: HWND, found: LPARAM) -> BOOL {
+        let found = unsafe { &mut *(found.0 as *mut Vec<WindowInfo>) };
+        found.extend(window_info(hwnd));
+        true.into()
+    }
+    let mut found = Vec::new();
+    let _ = unsafe { EnumWindows(Some(add), LPARAM(&raw mut found as isize)) };
+    found
+}
+
+fn window_info(hwnd: HWND) -> Option<WindowInfo> {
+    unsafe {
+        let style = GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32;
+        if !IsWindowVisible(hwnd).as_bool() || IsIconic(hwnd).as_bool() || style & (WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT).0 != 0 || hwnd == GetShellWindow() {
+            return None;
+        }
+        let mut process = 0;
+        GetWindowThreadProcessId(hwnd, Some(&mut process));
+        // Windows of sleeping apps are "cloaked": there, but not to be seen.
+        let mut cloaked = 0u32;
+        let _ = DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&raw mut cloaked).cast(), 4);
+        if process == GetCurrentProcessId() || cloaked != 0 {
+            return None;
+        }
+        // Without the shadow, which the ordinary rectangle includes.
+        let mut r = RECT::default();
+        DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, (&raw mut r).cast(), size_of::<RECT>() as u32).ok()?;
+        let rect = Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top };
+        (rect.w >= MIN_VIDEO && rect.h >= MIN_VIDEO).then_some(WindowInfo { handle: hwnd.0 as isize, rect })
     }
 }
 

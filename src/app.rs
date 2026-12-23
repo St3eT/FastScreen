@@ -9,10 +9,12 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
+use crate::camera::Bubble;
+use crate::clip::Format;
 use crate::geometry::{MonitorInfo, Rect};
 use crate::i18n::{self, Lang, t, tf};
 use crate::log::log;
-use crate::naming::free_path;
+use crate::naming::{free_path, newest_video};
 use crate::overlay::drawing::{Shape, paint};
 use crate::platform::shell::{self, open_target, pick_folder, reveal};
 use crate::platform::{self, Event, Timer, autostart, clipboard, install, system};
@@ -26,7 +28,7 @@ use crate::ui::theme;
 use crate::ui::widgets::ButtonKind;
 use crate::ui::window::{Window, refresh_all};
 use crate::update::{self, Look, Shown, Update};
-use crate::{controls, dialog, hotkey, overlay};
+use crate::{controls, dialog, editor, hotkey, overlay};
 
 const FIRST_CHECK: u32 = if cfg!(debug_assertions) { 1000 } else { 20_000 };
 const HOUR: u32 = 3_600_000;
@@ -40,11 +42,18 @@ pub enum Msg {
     /// The area and what was drawn over it.
     Save(Rect, Vec<Shape>),
     Copy(Rect, Vec<Shape>),
-    DrawColor(usize),
+    /// The colour and the size used last.
+    DrawStyle(usize, usize),
     Watermark(bool, String),
-    Record(Rect, usize),
+    /// The area, its monitor and the window, when a whole window was chosen.
+    Record(Rect, usize, Option<isize>),
     Options(RecordOptions),
     Recorder(RecorderEvent),
+    /// The editor saved a file, or why it could not.
+    Exported(Format, Result<PathBuf, String>),
+    /// The first picture came.
+    CameraReady,
+    CameraLost(String),
     AskDiscard,
     Discard,
     AutostartAnswer(bool),
@@ -112,9 +121,13 @@ struct App {
     overlay: Option<Window>,
     countdown: Option<Window>,
     target: Option<(Rect, MonitorInfo)>,
+    /// Recorded instead of the area.
+    target_window: Option<isize>,
     recorder: Option<Recorder>,
     controls: Option<controls::Controls>,
+    camera: Option<Bubble>,
     settings_window: Option<(Window, Rc<RefCell<Draft>>)>,
+    editor: Option<Window>,
     question: Option<Window>,
     /// Separate, so another open question cannot hide it.
     discard_question: Option<Window>,
@@ -157,9 +170,12 @@ pub fn run(background: bool, news: Option<News>) -> platform::Result<()> {
         overlay: None,
         countdown: None,
         target: None,
+        target_window: None,
         recorder: None,
         controls: None,
+        camera: None,
         settings_window: None,
+        editor: None,
         question: None,
         discard_question: None,
         notified: None,
@@ -243,8 +259,9 @@ impl App {
             Msg::Command(c) => self.command(c),
             Msg::Save(r, shapes) => self.save_picture(r, &shapes),
             Msg::Copy(r, shapes) => self.copy_picture(r, &shapes),
-            Msg::DrawColor(c) => {
-                self.settings.draw_color = c;
+            Msg::DrawStyle(color, size) => {
+                self.settings.draw_color = color;
+                self.settings.draw_size = size;
                 self.store();
             }
             Msg::Watermark(on, text) => {
@@ -252,12 +269,26 @@ impl App {
                 self.settings.watermark_text = text;
                 self.store();
             }
-            Msg::Record(r, monitor) => self.record_clicked(r, monitor),
+            Msg::Record(r, monitor, window) => self.record_clicked(r, monitor, window),
             Msg::Options(o) => {
                 self.settings.record = o;
                 self.store();
             }
             Msg::Recorder(e) => self.recorder_event(e),
+            Msg::Exported(format, result) => self.exported(format, result),
+            Msg::CameraReady => {
+                if let Some(c) = &mut self.camera
+                    && let Err(e) = c.show()
+                {
+                    log(&format!("camera window: {e}"));
+                }
+            }
+            Msg::CameraLost(why) => {
+                log(&format!("camera: {why}"));
+                if self.camera.take().is_some() {
+                    self.notify(t("camera_lost"), t("lost_text"), None);
+                }
+            }
             Msg::AskDiscard => self.ask_discard(),
             Msg::Discard => self.discard(),
             Msg::AutostartAnswer(yes) => {
@@ -332,11 +363,13 @@ impl App {
                 if let Some(r) = &self.recorder {
                     r.stop();
                 }
+                self.camera = None;
             }
         }
         if self.state == State::Idle {
             self.close_countdown();
             self.controls = None;
+            self.camera = None;
             self.recorder = None;
             // Nothing is left to discard.
             if let Some(w) = self.discard_question.take().filter(|w| w.exists()) {
@@ -364,10 +397,11 @@ impl App {
 
     fn open_overlay(&mut self) {
         let began = system::now();
+        let windows = system::windows();
         let opened = system::grab().and_then(|p| {
             let p = Rc::new(p);
             self.picture = Some(p.clone());
-            overlay::open(p, &system::monitors(), &self.settings)
+            overlay::open(p, &system::monitors(), &windows, &self.settings)
         });
         match opened {
             Ok(w) => {
@@ -425,7 +459,7 @@ impl App {
         }
     }
 
-    fn record_clicked(&mut self, region: Rect, monitor: usize) {
+    fn record_clicked(&mut self, region: Rect, monitor: usize, window: Option<isize>) {
         if self.state != State::Selecting {
             return;
         }
@@ -438,16 +472,30 @@ impl App {
         }
         let _ = fs::remove_file(&path);
         self.target = Some((region, monitor));
+        // The camera is a window of its own, which only a recorded area shows.
+        self.target_window = window.filter(|_| !self.wants_camera());
+        self.start_camera();
         self.input(Input::RecordClicked);
+    }
+
+    fn wants_camera(&self) -> bool {
+        platform::camera::AVAILABLE && self.settings.record.camera.is_some()
+    }
+
+    /// Before the countdown, because cameras need a while.
+    fn start_camera(&mut self) {
+        if let (Some((region, monitor)), Some(id), true, None) = (self.target, self.settings.record.camera.clone(), self.wants_camera(), &self.camera) {
+            self.camera = Bubble::start(id, region, monitor).inspect_err(|e| log(&format!("camera: {e}"))).ok();
+        }
     }
 
     fn start_recording(&mut self) {
         let Some((region, monitor)) = self.target else { return };
         let path = free_path(&self.video_dir(), system::local_time(), "mp4");
-        let request = RecordRequest { region, monitor: monitor.handle, options: self.settings.record.clone(), path };
+        let request = RecordRequest { region, monitor: monitor.handle, window: self.target_window, options: self.settings.record.clone(), path };
         match Recorder::start(request, |e| post(Msg::Recorder(e))) {
             Ok(r) => {
-                match controls::Controls::show(region, monitor, r.watch()) {
+                match controls::Controls::show(region, monitor, r.watch(), !r.follows_window()) {
                     Ok(c) => self.controls = Some(c),
                     Err(e) => log(&format!("control panel: {e}")),
                 }
@@ -473,6 +521,9 @@ impl App {
                 self.input(Input::RecorderDone);
                 let title = if clipboard::copy_file(&path).is_ok() { t("saved_video") } else { t("saved_video_only") };
                 self.notify(title, &path.to_string_lossy(), Some(path.clone()));
+                if self.settings.record.edit && platform::clip::AVAILABLE {
+                    self.edit_video(path);
+                }
             }
             RecorderEvent::Failed { saved, reason } => {
                 log(&format!("recording ended: {reason}"));
@@ -481,6 +532,47 @@ impl App {
                     Some(p) => self.notify(t("record_cut"), t("record_cut_text"), Some(p)),
                     None => self.notify(t("record_failed"), t("record_failed_text"), None),
                 }
+            }
+        }
+    }
+
+    /// Replaces a video opened earlier, unless it is just being saved.
+    fn edit_video(&mut self, path: PathBuf) {
+        if let Some(open) = self.editor.take().filter(|w| w.exists()) {
+            if editor::is_saving() {
+                open.to_front();
+                self.editor = Some(open);
+                return;
+            }
+            open.destroy();
+        }
+        self.editor = editor::open(path, system::active_monitor()).inspect_err(|e| log(&format!("editor: {e}"))).ok();
+    }
+
+    /// An unfinished file is deleted, the original stays.
+    fn close_editor(&mut self) {
+        if let Some(w) = self.editor.take().filter(|w| w.exists()) {
+            w.destroy();
+        }
+    }
+
+    fn exported(&mut self, format: Format, result: Result<PathBuf, String>) {
+        match result {
+            Ok(path) => {
+                self.close_editor();
+                let copied = clipboard::copy_file(&path).is_ok();
+                let title = match (format, copied) {
+                    (Format::Video, true) => "saved_video",
+                    (Format::Video, false) => "saved_video_only",
+                    (Format::Gif, true) => "saved_gif",
+                    (Format::Gif, false) => "saved_gif_only",
+                };
+                self.notify(t(title), &path.to_string_lossy(), Some(path.clone()));
+                shell::set_timer(Timer::Trim, 3000);
+            }
+            Err(e) => {
+                log(&format!("video not saved: {e}"));
+                self.notify(t("save_failed"), t("record_failed_text"), None);
             }
         }
     }
@@ -570,6 +662,10 @@ impl App {
             Command::Select => self.input(Input::TrayClick),
             Command::OpenImages => open_folder(&self.image_dir()),
             Command::OpenVideos => open_folder(&self.video_dir()),
+            Command::EditVideo => match newest_video(&self.video_dir(), self.recorder.as_ref().map(Recorder::path)) {
+                Some(path) => self.edit_video(path),
+                None => self.notify("FastScreen", t("edit_nothing"), None),
+            },
             Command::Settings => self.open_settings(),
             Command::Language(l) => {
                 self.settings.language = l.map(|l| l.code().to_owned());
@@ -700,6 +796,7 @@ impl App {
     /// Stops and waits until the file is complete.
     fn finish_recording(&mut self) {
         self.controls = None;
+        self.close_editor();
         if let Some(r) = self.recorder.take() {
             r.stop_and_wait();
         }
@@ -823,7 +920,7 @@ fn on_event(e: Event) {
         Event::SessionEnding => APP.with(|a| {
             if let Ok(mut a) = a.try_borrow_mut()
                 && let Some(a) = a.as_mut()
-                && a.recorder.is_some()
+                && (a.recorder.is_some() || a.editor.is_some())
             {
                 let _hold = shell::hold_session(t("finishing"));
                 a.finish_recording();

@@ -80,7 +80,7 @@ fn pipeline(cast: Option<u32>, monitor: Rect, region: Rect, size: (u32, u32), fp
 
 impl Source {
     /// `size` is the size of the video; a region one pixel larger is cropped to it.
-    pub fn start(monitor: isize, region: Rect, size: (u32, u32), cursor: bool, fps: u32) -> Res<Source> {
+    pub fn start((monitor, _): (isize, Option<isize>), region: Rect, size: (u32, u32), cursor: bool, fps: u32) -> Res<Source> {
         let monitor = system::monitors().iter().find(|m| m.handle == monitor).ok_or("the monitor is gone")?.rect;
         let unscaled = region.w - size.0 as i32 <= 1 && region.h - size.1 as i32 <= 1;
         let region = if unscaled { Rect { w: size.0 as i32, h: size.1 as i32, ..region } } else { region };
@@ -121,6 +121,11 @@ impl Source {
             let _ = e.read_to_string(&mut text);
         }
         text.trim().replace('\n', " ")
+    }
+
+    /// Whether a window is followed. Not possible here yet.
+    pub fn is_window(&self) -> bool {
+        false
     }
 
     pub fn check(&self) -> Res<()> {

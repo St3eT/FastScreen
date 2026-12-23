@@ -22,7 +22,7 @@ use crate::i18n::t;
 use crate::screenshot::{Frozen, decode};
 use crate::ui::window::Kind;
 
-pub use super::unix::common::{local_time, now, trim_memory, wait_for_process};
+pub use super::unix::common::{local_time, now, trim_memory, wait_for_process, windows};
 
 struct Display {
     id: u32,

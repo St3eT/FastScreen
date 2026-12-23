@@ -29,6 +29,8 @@ pub struct RecordRequest {
     pub region: Rect,
     /// [`crate::geometry::MonitorInfo::handle`] of the monitor containing the region.
     pub monitor: isize,
+    /// Record this window wherever it goes. The region then only gives the size.
+    pub window: Option<isize>,
     pub options: RecordOptions,
     pub path: PathBuf,
 }
@@ -86,6 +88,8 @@ impl Session {
 pub struct Recorder {
     session: Arc<Session>,
     thread: Option<JoinHandle<()>>,
+    path: PathBuf,
+    follows_window: bool,
 }
 
 pub struct Watch(Arc<Session>);
@@ -123,9 +127,20 @@ impl Recorder {
         });
         let (ready, started) = channel();
         let s = session.clone();
+        let path = request.path.clone();
         let thread = thread::Builder::new().name("recorder".into()).spawn(move || run(&s, request, ready))?;
-        started.recv().map_err(|_| "the recorder thread ended")??;
-        Ok(Recorder { session, thread: Some(thread) })
+        let follows_window = started.recv().map_err(|_| "the recorder thread ended")??;
+        Ok(Recorder { session, thread: Some(thread), path, follows_window })
+    }
+
+    /// `false` also when the chosen window could not be captured and its place is recorded.
+    pub fn follows_window(&self) -> bool {
+        self.follows_window
+    }
+
+    /// The file being written.
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     pub fn pause(&self) {
@@ -180,7 +195,7 @@ impl Recorder {
     }
 }
 
-fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<()>>) {
+fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<bool>>) {
     encoder::load();
     let path = request.path.clone();
     match prepare(&request) {
@@ -190,7 +205,7 @@ fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<()>>) {
         }
         Ok((source, encoder)) => {
             *session.timeline.lock().unwrap() = Timeline::new(now());
-            let _ = ready.send(Ok(()));
+            let _ = ready.send(Ok(source.is_window()));
             let result = record(session, &request, &source, &encoder);
             session.listening.store(false, Ordering::SeqCst);
             let finalized = encoder.finish();
@@ -215,7 +230,7 @@ fn conclude(session: &Session, path: &Path, result: Res<()>, finalized: Res<()>)
 fn prepare(request: &RecordRequest) -> Res<(video::Source, encoder::Encoder)> {
     let o = &request.options;
     let (w, h) = video_size(request.region.w, request.region.h, MAX_VIDEO);
-    let source = video::Source::start(request.monitor, request.region, (w, h), o.cursor, o.fps)?;
+    let source = video::Source::start((request.monitor, request.window), request.region, (w, h), o.cursor, o.fps)?;
     let pixels = f64::from(w) * f64::from(h) * f64::from(o.fps);
     let (bits, audio_bytes) = match o.quality {
         Quality::High => (0.15, 24_000),

@@ -242,7 +242,7 @@ impl Canvas {
     }
 
     /// A line through the points with round ends and corners.
-    pub fn line(&self, points: &[(f32, f32)], closed: bool, width: f32, rgb: u32) {
+    pub fn line(&self, points: &[(f32, f32)], closed: bool, width: f32, rgb: u32, alpha: f32) {
         let round = D2D1_STROKE_STYLE_PROPERTIES {
             startCap: D2D1_CAP_STYLE_ROUND,
             endCap: D2D1_CAP_STYLE_ROUND,
@@ -254,7 +254,7 @@ impl Canvas {
         let go = || -> Result<()> {
             unsafe {
                 let style = factory()?.CreateStrokeStyle(&round, None)?;
-                self.target.DrawGeometry(&geometry(points, closed)?, self.paint(rgb, 1.0), width, &style);
+                self.target.DrawGeometry(&geometry(points, closed)?, self.paint(rgb, alpha), width, &style);
             }
             Ok(())
         };

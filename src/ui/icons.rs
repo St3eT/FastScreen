@@ -15,6 +15,7 @@ pub enum Icon {
     Down,
     Check,
     Undo,
+    Redo,
     Record,
     Watermark,
 }
@@ -42,7 +43,7 @@ pub fn draw(c: &Canvas, icon: Icon, r: R, size: f32, rgb: u32) {
     let (left, top) = ((r.x + (r.w - size) / 2.0).round(), (r.y + (r.h - size) / 2.0).round());
     let unit = size / 16.0;
     let place = |points: &[Point]| points.iter().map(|p| (left + p.0 * unit, top + p.1 * unit)).collect::<Vec<_>>();
-    let thick = |points: &[Point], closed: bool, width: f32| c.line(&place(points), closed, (width * unit).max(1.0), rgb);
+    let thick = |points: &[Point], closed: bool, width: f32| c.line(&place(points), closed, (width * unit).max(1.0), rgb, 1.0);
     let line = |points: &[Point]| thick(points, false, 1.0);
     let outline = |points: &[Point]| thick(points, true, 1.0);
     let fill = |points: &[Point]| c.polygon(&place(points), rgb);
@@ -84,6 +85,11 @@ pub fn draw(c: &Canvas, icon: Icon, r: R, size: f32, rgb: u32) {
             let turn = arc((9.5, 10.0), 3.5, -0.25, 0.25, 17);
             line(&[(2.5, 6.5)].into_iter().chain(turn).chain([(6.0, 13.5)]).collect::<Vec<_>>());
             line(&[(6.5, 2.5), (2.5, 6.5), (6.5, 10.5)]);
+        }
+        Icon::Redo => {
+            let turn = arc((6.5, 10.0), 3.5, -0.25, -0.75, 17);
+            line(&[(13.5, 6.5)].into_iter().chain(turn).chain([(10.0, 13.5)]).collect::<Vec<_>>());
+            line(&[(9.5, 2.5), (13.5, 6.5), (9.5, 10.5)]);
         }
         Icon::Record => {
             outline(&arc((8.0, 8.0), 6.5, 0.0, 1.0, 49).collect::<Vec<_>>());

@@ -66,7 +66,7 @@ impl Window {
             RegisterClassW(&class); // fails harmlessly the second time
             let (ex, style) = match kind {
                 Kind::Overlay => (WS_EX_TOPMOST | WS_EX_TOOLWINDOW, WS_POPUP),
-                Kind::Floating => (WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_POPUP),
+                Kind::Floating | Kind::Recorded => (WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, WS_POPUP),
                 Kind::Dialog => (WS_EX_APPWINDOW, WS_POPUP | WS_CAPTION | WS_SYSMENU),
             };
             let mut frame = RECT { left: rect.x, top: rect.y, right: rect.right(), bottom: rect.bottom() };
@@ -87,14 +87,17 @@ impl Window {
             SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(host) as isize);
             let window = Window(hwnd);
             OPEN.with_borrow_mut(|o| o.push(window));
-            hide_from_capture(hwnd);
-            if kind == Kind::Floating {
+            let floats = matches!(kind, Kind::Floating | Kind::Recorded);
+            if kind != Kind::Recorded {
+                hide_from_capture(hwnd);
+            }
+            if floats {
                 let round = DWMWCP_ROUND;
                 let _ = DwmSetWindowAttribute(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, (&raw const round).cast(), 4);
             }
             window.apply_theme();
-            let _ = ShowWindow(hwnd, if kind == Kind::Floating { SW_SHOWNOACTIVATE } else { SW_SHOW });
-            if kind != Kind::Floating {
+            let _ = ShowWindow(hwnd, if floats { SW_SHOWNOACTIVATE } else { SW_SHOW });
+            if !floats {
                 let _ = SetForegroundWindow(hwnd);
                 let _ = SetFocus(Some(hwnd));
             }

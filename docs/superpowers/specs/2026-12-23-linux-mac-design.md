@@ -1,6 +1,13 @@
 # FastScreen pro Linux a Mac: návrh
 
-Stav: čeká na schválení. Sepsáno 23. 12. 2026.
+Stav k 23. 12. 2026: kroky 1 až 4 jsou hotové a Linux vyšel jako Preview ve verzi 1.2.0. Kroky 5 a 6 (Mac) jsou napsané a zkouší se na počítačích GitHubu, nevydané.
+
+Ve skutečnosti jinak než v návrhu níže:
+
+- Linux se vydává jako `FastScreen-linux-x86_64.tar.gz`, ne jako AppImage, a na novou verzi jen upozorní.
+- Virtuální stroj se nepoužil. Linux se zkoušel jen automaticky na virtuální obrazovce GitHubu, Wayland vůbec ne.
+- Na Linuxu s X11 rámeček a panel při nahrávání jsou.
+- `src/platform/unsupported.rs` už není, nahradily ho skutečné části pro Linux a Mac.
 
 ## Cíl
 

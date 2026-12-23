@@ -27,9 +27,33 @@ pub fn free_path(dir: &Path, t: LocalTime, ext: &str) -> PathBuf {
     path
 }
 
+/// The video saved last in `dir`, other than the one just being recorded.
+pub fn newest_video(dir: &Path, except: Option<&Path>) -> Option<PathBuf> {
+    let files = std::fs::read_dir(dir).ok()?.flatten().map(|f| f.path()).filter(|p| Some(p.as_path()) != except);
+    let videos = files.filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("mp4")));
+    videos.filter_map(|p| Some((p.metadata().ok()?.modified().ok()?, p))).max().map(|(_, p)| p)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn newest_video_ignores_other_files() {
+        use std::time::{Duration, SystemTime};
+        let dir = std::env::temp_dir().join(format!("fastscreen-newest-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert_eq!(newest_video(&dir, None), None);
+        for (name, age) in [("a.mp4", 30), ("b.MP4", 10), ("c.mp4", 20), ("d.gif", 0)] {
+            let f = std::fs::File::create(dir.join(name)).unwrap();
+            f.set_modified(SystemTime::now() - Duration::from_secs(age)).unwrap();
+        }
+        assert_eq!(newest_video(&dir, None), Some(dir.join("b.MP4")));
+        // The newest one is still being recorded.
+        assert_eq!(newest_video(&dir, Some(&dir.join("b.MP4"))), Some(dir.join("c.mp4")));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!(newest_video(&dir, None), None);
+    }
 
     #[test]
     fn numbers_files_taken_in_the_same_second() {

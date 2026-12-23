@@ -74,7 +74,7 @@ fn start(name: &str, monitor: usize, at: (i32, i32, i32, i32), options: RecordOp
     let _ = std::fs::remove_file(&path);
     let region = Rect { x: m.rect.x + at.0, y: m.rect.y + at.1, w: at.2, h: at.3 };
     let (tx, rx) = channel();
-    let r = Recorder::start(RecordRequest { region, monitor: m.handle, options, path: path.clone() }, move |e| {
+    let r = Recorder::start(RecordRequest { region, monitor: m.handle, window: None, options, path: path.clone() }, move |e| {
         let _ = tx.send(e);
     })
     .unwrap();
@@ -206,5 +206,56 @@ fn video_matches_the_screen() {
         let mean = sum as f64 / (w * h * 3) as f64;
         println!("monitor {i}: mean difference {mean:.2}");
         assert!(mean < 8.0, "monitor {i}: mean difference {mean:.2}");
+    }
+}
+
+/// The recorded window is moved, covered and made narrower.
+#[test]
+#[ignore = "records the screen"]
+fn window_is_followed_wherever_it_goes() {
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    use windows::core::w;
+    system::set_dpi_awareness();
+    let m = system::monitors()[0];
+    let (x, y) = (m.rect.x + 200, m.rect.y + 200);
+    unsafe {
+        // 4 is a black rectangle, 6 a white one.
+        let open = |ex: WINDOW_EX_STYLE, colour: u32, x: i32| {
+            let w = CreateWindowExW(ex, w!("STATIC"), w!("FastScreen test"), WS_POPUP | WS_VISIBLE | WINDOW_STYLE(colour), x, y, 400, 300, None, None, None, None).unwrap();
+            let _ = UpdateWindow(w);
+            w
+        };
+        let pump = |ms: u64| {
+            for _ in 0..ms / 10 {
+                let mut msg = MSG::default();
+                while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&msg);
+                }
+                sleep(Duration::from_millis(10));
+            }
+        };
+        let white = open(WS_EX_APPWINDOW, 6, x);
+        pump(300);
+        let path = std::env::temp_dir().join("fastscreen-test-window.mp4");
+        let (tx, rx) = channel();
+        let request = RecordRequest { region: Rect { x, y, w: 400, h: 300 }, monitor: m.handle, window: Some(white.0 as isize), options: silent(), path: path.clone() };
+        let r = Recorder::start(request, move |e| {
+            let _ = tx.send(e);
+        })
+        .unwrap();
+        pump(300);
+        let black = open(WS_EX_TOPMOST, 4, x + 100);
+        SetWindowPos(white, None, x + 100, y, 200, 300, SWP_NOZORDER | SWP_NOACTIVATE).unwrap();
+        let _ = InvalidateRect(Some(white), None, true);
+        pump(700);
+        r.stop();
+        finished(&rx);
+        let _ = DestroyWindow(black);
+        let _ = DestroyWindow(white);
+        let c = read(&path);
+        assert_eq!(c.size, (400, 300));
+        let at = |x: usize| c.last[(150 * 400 + x) * 4];
+        assert!(at(50) < 20 && at(350) < 20, "sides are {} and {}", at(50), at(350));
+        assert!(at(200) > 235, "the window is {}", at(200));
     }
 }

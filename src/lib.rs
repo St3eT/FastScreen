@@ -1,8 +1,12 @@
 pub mod app;
 pub mod args;
+pub mod camera;
+pub mod clip;
 pub mod controls;
 pub mod dialog;
+pub mod editor;
 pub mod geometry;
+pub mod gif;
 pub mod hotkey;
 pub mod i18n;
 pub mod log;

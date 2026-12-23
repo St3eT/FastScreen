@@ -99,9 +99,23 @@ impl Model {
         }
     }
 
+    /// Selects a whole window that was clicked.
+    pub fn choose(&mut self, r: Rect) {
+        self.selection = whole(r, self.desktop).or(self.selection);
+    }
+
+    pub fn desktop(&self) -> Rect {
+        self.desktop
+    }
+
     pub fn release(&mut self) {
         self.drag = None;
     }
+}
+
+/// The part of a window that can be selected.
+pub fn whole(window: Rect, desktop: Rect) -> Option<Rect> {
+    from_drag(clamp((window.x, window.y), desktop), clamp((window.right(), window.bottom()), desktop))
 }
 
 #[cfg(test)]
@@ -112,6 +126,12 @@ mod tests {
 
     fn r(x: i32, y: i32, w: i32, h: i32) -> Option<Rect> {
         Some(Rect { x, y, w, h })
+    }
+
+    #[test]
+    fn window_past_the_edge_is_selected_up_to_it() {
+        assert_eq!(whole(Rect { x: 900, y: -50, w: 300, h: 200 }, DESK), r(900, 0, 100, 150));
+        assert_eq!(whole(Rect { x: 10, y: 20, w: 300, h: 200 }, DESK), r(10, 20, 300, 200));
     }
 
     fn drag(m: &mut Model, from: (i32, i32), to: (i32, i32)) {
@@ -145,6 +165,15 @@ mod tests {
         let mut m = Model::new(DESK);
         drag(&mut m, (50, 50), (52, 51));
         assert_eq!(m.selection(), None);
+    }
+
+    #[test]
+    fn chosen_window_is_cut_to_the_desktop() {
+        let mut m = Model::new(DESK);
+        m.choose(Rect { x: -50, y: 700, w: 200, h: 300 });
+        assert_eq!(m.selection(), r(0, 700, 150, 100));
+        m.choose(Rect { x: 1200, y: 0, w: 200, h: 300 });
+        assert_eq!(m.selection(), r(0, 700, 150, 100));
     }
 
     #[test]

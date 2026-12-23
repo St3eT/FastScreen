@@ -187,6 +187,10 @@ impl Pixels {
     }
 
     fn path(&mut self, path: &Path, rgb: u32) {
+        self.see_through(path, rgb, 1.0);
+    }
+
+    fn see_through(&mut self, path: &Path, rgb: u32, alpha: f32) {
         let b = path.bounds();
         let a = self.visible(Area::of(R::new(b.x(), b.y(), b.width(), b.height())));
         if a.is_empty() {
@@ -195,7 +199,7 @@ impl Pixels {
         let (w, h) = ((a.right - a.left) as u32, (a.bottom - a.top) as u32);
         let Some(mut mask) = Mask::new(w, h) else { return };
         mask.fill_path(path, FillRule::Winding, true, Transform::from_translate(-a.left as f32, -a.top as f32));
-        self.stamp(a.left, a.top, w, rgb, mask.data(), |cover| cover);
+        self.stamp(a.left, a.top, w, rgb, mask.data(), |cover| (f32::from(cover) * alpha).round() as u8);
     }
 
     /// Colours the pixels by how much the shape covers them.
@@ -372,10 +376,10 @@ impl Canvas {
     }
 
     /// A line through the points with round ends and corners.
-    pub fn line(&self, points: &[(f32, f32)], closed: bool, width: f32, rgb: u32) {
+    pub fn line(&self, points: &[(f32, f32)], closed: bool, width: f32, rgb: u32, alpha: f32) {
         let stroke = Stroke { width, line_cap: LineCap::Round, line_join: LineJoin::Round, ..Default::default() };
         if let Some(path) = self.points(points, closed).and_then(|p| p.stroke(&stroke, 1.0)) {
-            self.pixels.borrow_mut().path(&path, rgb);
+            self.pixels.borrow_mut().see_through(&path, rgb, alpha);
         }
     }
 
@@ -588,7 +592,7 @@ mod tests {
             c.fill(far, 0xFFFFFF, 1.0);
             c.fill_round(far, 5.0, 0xFFFFFF);
             c.stroke_round(far, 0.0, 3.0, 0xFFFFFF);
-            c.line(&[(0.0, 0.0), (9.0, 9.0)], false, 2.0, 0xFFFFFF);
+            c.line(&[(0.0, 0.0), (9.0, 9.0)], false, 2.0, 0xFFFFFF, 1.0);
             c.text(far, "text", Font::Text, 13.0, Align::Left, 0xFFFFFF);
         });
         assert_eq!(extent(&p), None);
@@ -641,7 +645,7 @@ mod tests {
     #[test]
     fn icons_fill_their_square_and_nothing_more() {
         use Icon::*;
-        for icon in [Save, Copy, Settings, Close, Pause, Play, Stop, Delete, Down, Check, Undo, Record, Watermark] {
+        for icon in [Save, Copy, Settings, Close, Pause, Play, Stop, Delete, Down, Check, Undo, Redo, Record, Watermark] {
             for size in [10.0, 16.0, 24.0, 32.0] {
                 let p = picture(|c| icons::draw(c, icon, ALL, size, 0xFFFFFF));
                 let (l, t, r, b) = extent(&p).unwrap();

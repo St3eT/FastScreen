@@ -7,23 +7,39 @@ mod watermark;
 use std::rc::Rc;
 
 use crate::app::{Msg, post};
-use crate::controls::{options_height, options_panel};
-use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, RecordBlock, can_record, toolbar_position, tools_position};
+use crate::controls::{Devices, options_height, options_panel};
+use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, toolbar_position, tools_position};
 use crate::i18n::{t, tf};
 use crate::platform;
-use crate::recorder::microphones;
 use crate::screenshot::Frozen;
 use crate::settings::{RecordOptions, Settings};
 use crate::state;
 use crate::ui::canvas::{Align, Bitmap, Canvas, Font, R, measure};
 use crate::ui::icons::Icon;
-use crate::ui::widgets::{ButtonKind, MOD_CONTROL, Pointer, TEXT, Ui, VK_BACK, VK_ESCAPE, VK_RETURN};
+use crate::ui::widgets::{ButtonKind, MOD_CONTROL, MOD_SHIFT, Pointer, TEXT, Ui, VK_BACK, VK_ESCAPE, VK_RETURN};
 use crate::ui::window::{Kind, View, Window};
-use drawing::{COLORS, Drawing, Shape, Tool, draw};
+use drawing::{COLORS, Drawing, SIZES, Shape, Style, Tool, draw};
 use model::{Hit, Model};
 use watermark::Watermark;
 
 const DIM: f32 = 0.5;
+
+/// Tools from the top, in two columns. The watermark takes the last place.
+const TOOLS: [(Tool, &str); 9] = [
+    (Tool::Arrow, "draw_arrow"),
+    (Tool::Line, "draw_line"),
+    (Tool::Frame, "draw_frame"),
+    (Tool::Ellipse, "draw_ellipse"),
+    (Tool::Pen, "draw_pen"),
+    (Tool::Marker, "draw_marker"),
+    (Tool::Text, "draw_text"),
+    (Tool::Number, "draw_number"),
+    (Tool::Blur, "draw_blur"),
+];
+const WATERMARK: usize = 9;
+const COLOR: usize = 10;
+const UNDO: usize = 11;
+const REDO: usize = 12;
 
 struct Overlay {
     picture: Rc<Frozen>,
@@ -32,20 +48,23 @@ struct Overlay {
     drawing: Drawing,
     tool: Option<Tool>,
     color: usize,
+    size: usize,
     show_colors: bool,
     watermark: Watermark,
     /// Positions relative to the window.
     monitors: Vec<Rect>,
     scales: Vec<f32>,
+    /// Of other programs, the top one first.
+    windows: Vec<WindowInfo>,
     options: RecordOptions,
     show_options: bool,
-    microphones: Vec<(String, String)>,
+    devices: Devices,
 }
 
 /// A mouse position over nothing.
 const AWAY: (f32, f32) = (-1e6, -1e6);
 
-pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], settings: &Settings) -> platform::Result<Window> {
+pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo], settings: &Settings) -> platform::Result<Window> {
     let (x, y) = picture.origin;
     let (w, h) = (picture.w, picture.h);
     let view = Overlay {
@@ -54,14 +73,16 @@ pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], settings: &Settings) 
         drawing: Drawing::default(),
         tool: None,
         color: settings.draw_color,
+        size: settings.draw_size,
         show_colors: false,
         watermark: Watermark::new(settings.watermark, &settings.watermark_text),
         monitors: monitors.iter().map(|m| Rect { x: m.rect.x - x, y: m.rect.y - y, ..m.rect }).collect(),
         scales: monitors.iter().map(|m| m.scale).collect(),
+        windows: windows.iter().map(|w| WindowInfo { rect: Rect { x: w.rect.x - x, y: w.rect.y - y, ..w.rect }, ..*w }).collect(),
         picture,
         options: settings.record.clone(),
         show_options: false,
-        microphones: Vec::new(),
+        devices: Devices::default(),
     };
     Window::create(Kind::Overlay, "FastScreen", Rect { x, y, w, h }, 1.0, Box::new(view))
 }
@@ -75,6 +96,16 @@ impl Overlay {
     fn monitor(&self, r: Rect) -> usize {
         let middle = (r.x + r.w / 2, r.y + r.h / 2);
         self.monitors.iter().position(|m| m.contains(middle)).unwrap_or(0)
+    }
+
+    /// The window under the mouse.
+    fn under(&self, mouse: (f32, f32)) -> Option<&WindowInfo> {
+        self.windows.iter().find(|w| w.rect.contains((mouse.0 as i32, mouse.1 as i32)))
+    }
+
+    /// The window that is exactly selected. Its part outside the desktop cannot be.
+    fn chosen_window(&self, sel: Rect) -> Option<isize> {
+        self.windows.iter().find(|w| model::whole(w.rect, self.model.desktop()) == Some(sel)).map(|w| w.handle)
     }
 
     fn on_desktop(&self, r: Rect) -> Rect {
@@ -91,6 +122,14 @@ impl Overlay {
         }
         let Some(sel) = self.model.selection() else {
             c.fill(all, 0, DIM);
+            // What a click would select.
+            if let (Some(w), Some(b)) = (self.under(ui.input.mouse), &self.bitmap) {
+                let r = area(w.rect);
+                c.clip(r);
+                c.image(b, all);
+                c.unclip();
+                c.stroke_round(r, 0.0, ui.s(3.0), ui.palette.accent);
+            }
             return;
         };
         let s = area(sel);
@@ -193,24 +232,30 @@ impl Overlay {
     /// Where the tools are, and the list of colors opened from them.
     fn tools_places(ui: &Ui, sel: Rect, bar: R, monitor: Rect) -> (R, R) {
         let (pad, side, gap) = (ui.s(6.0), ui.s(32.0), ui.s(4.0));
-        let size = (side + 2.0 * pad, 7.0 * side + 6.0 * gap + 2.0 * pad);
+        let size = (2.0 * side + gap + 2.0 * pad, 7.0 * side + 6.0 * gap + 2.0 * pad);
         let bar = Rect { x: bar.x as i32, y: bar.y as i32, w: bar.w.ceil() as i32, h: bar.h.ceil() as i32 };
         let (x, y) = tools_position(sel, (size.0 as i32, size.1 as i32), bar, monitor);
         let r = R::new(x as f32, y as f32, size.0, size.1);
-        let (w, h) = (COLORS.len() as f32 * (side + gap) - gap + 2.0 * pad, side + 2.0 * pad);
-        (r, R::new(beside_tools(r, w, gap, monitor), r.y + 5.0 * (side + gap), w, h))
+        let (w, h) = (COLORS.len() as f32 * (side + gap) - gap + 2.0 * pad, 2.0 * side + gap + 2.0 * pad);
+        let y = (r.y + 5.0 * (side + gap)).min(monitor.bottom() as f32 - h);
+        (r, R::new(beside_tools(r, w, gap, monitor), y, w, h))
     }
 
     /// Drawing tools beside the selection.
     fn tools(&mut self, ui: &mut Ui, r: R, monitor: Rect) {
         let (pad, side, gap) = (ui.s(6.0), ui.s(32.0), ui.s(4.0));
         panel(ui, r);
-        let slot = |i: usize| R::new(r.x + pad, r.y + pad + i as f32 * (side + gap), side, side);
+        let slot = |i: usize| match i {
+            // The colour is as wide as both columns.
+            COLOR => R::new(r.x + pad, r.y + pad + 5.0 * (side + gap), 2.0 * side + gap, side),
+            i => {
+                let place = if i > COLOR { i + 1 } else { i };
+                R::new(r.x + pad + (place % 2) as f32 * (side + gap), r.y + pad + (place / 2) as f32 * (side + gap), side, side)
+            }
+        };
         let p = ui.palette;
 
-        let tools = [(Tool::Arrow, "draw_arrow"), (Tool::Frame, "draw_frame"), (Tool::Text, "draw_text"), (Tool::Blur, "draw_blur")];
-        let names = tools.map(|(_, name)| name).into_iter().chain(["draw_watermark", "draw_color", "draw_undo"]);
-        for (i, (tool, _)) in tools.into_iter().enumerate() {
+        for (i, (tool, _)) in TOOLS.into_iter().enumerate() {
             let on = self.tool == Some(tool);
             if let Some(c) = ui.canvas.filter(|_| on) {
                 c.fill_round(slot(i), ui.s(4.0), p.accent);
@@ -228,26 +273,31 @@ impl Overlay {
         }
         let on = self.watermark.is_on();
         if let Some(c) = ui.canvas.filter(|_| on) {
-            c.fill_round(slot(4), ui.s(4.0), p.accent);
+            c.fill_round(slot(WATERMARK), ui.s(4.0), p.accent);
         }
-        let tint = if on && !slot(4).contains(ui.input.mouse) { p.on_accent } else { p.text };
-        if ui.icon_button(slot(4), Some((Icon::Watermark, tint)), "", ButtonKind::Flat) {
+        let tint = if on && !slot(WATERMARK).contains(ui.input.mouse) { p.on_accent } else { p.text };
+        if ui.icon_button(slot(WATERMARK), Some((Icon::Watermark, tint)), "", ButtonKind::Flat) {
             self.drawing.finish();
             self.show_colors = false;
             if self.watermark.typing() { self.end_watermark() } else { self.watermark.open() }
         }
-        if ui.icon_button(slot(5), None, "", ButtonKind::Flat) {
+        if ui.icon_button(slot(COLOR), None, "", ButtonKind::Flat) {
             self.end_watermark();
             self.show_colors = !self.show_colors;
         }
         if let Some(c) = ui.canvas {
-            swatch(ui, c, slot(5), COLORS[self.color], false);
+            let r = slot(COLOR);
+            swatch(ui, c, R { w: side, ..r }, COLORS[self.color], false);
+            size_icon(ui, c, R { x: r.right() - side, w: side, ..r }, self.size, p.text);
         }
-        let undo = if self.drawing.is_empty() { ButtonKind::Disabled } else { ButtonKind::Flat };
-        if ui.icon_button(slot(6), Some((Icon::Undo, p.text)), "", undo) {
-            self.drawing.undo();
+        for (i, icon, can) in [(UNDO, Icon::Undo, !self.drawing.is_untouched()), (REDO, Icon::Redo, self.drawing.can_redo())] {
+            let kind = if can { ButtonKind::Flat } else { ButtonKind::Disabled };
+            if ui.icon_button(slot(i), Some((icon, p.text)), "", kind) {
+                if icon == Icon::Undo { self.drawing.undo() } else { self.drawing.redo() }
+            }
         }
 
+        let names = TOOLS.iter().map(|(_, name)| *name).chain(["draw_watermark", "draw_color", "draw_undo", "draw_redo"]);
         if !self.show_colors
             && !self.watermark.typing()
             && let Some((i, name)) = names.enumerate().find(|(i, _)| slot(*i).contains(ui.input.mouse))
@@ -271,10 +321,24 @@ impl Overlay {
             if ui.icon_button(at, None, "", ButtonKind::Flat) {
                 self.color = i;
                 self.show_colors = false;
-                post(Msg::DrawColor(i));
+                post(Msg::DrawStyle(self.color, self.size));
             }
             if let Some(c) = ui.canvas {
                 swatch(ui, c, at, color, i == self.color);
+            }
+        }
+        for i in 0..SIZES {
+            let at = R::new(r.x + pad + i as f32 * (side + gap), r.y + pad + side + gap, side, side);
+            if ui.icon_button(at, None, "", ButtonKind::Flat) {
+                self.size = i;
+                self.show_colors = false;
+                post(Msg::DrawStyle(self.color, self.size));
+            }
+            if let Some(c) = ui.canvas {
+                size_icon(ui, c, at, i, ui.palette.text);
+                if i == self.size {
+                    c.stroke_round(at.inset(ui.s(3.0)), ui.s(4.0), ui.s(2.0), ui.palette.accent);
+                }
             }
         }
         if ui.input.pressed && !ui.over_control {
@@ -365,13 +429,13 @@ impl Overlay {
         if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[2], kind)
             && let Ok(m) = &allowed
         {
-            post(Msg::Record(place, *m));
+            post(Msg::Record(place, *m, self.chosen_window(sel)));
         }
         if ui.icon_button(slot(3), Some((Icon::Settings, p.text)), "", ButtonKind::Flat) {
             self.end_watermark();
             self.show_options = !self.show_options;
             if self.show_options {
-                self.microphones = microphones();
+                self.devices = Devices::connected();
             }
         }
         if ui.icon_button(slot(4), Some((Icon::Close, p.text)), "", ButtonKind::Flat) {
@@ -396,7 +460,7 @@ impl Overlay {
             let video = allowed.is_ok().then_some((sel.w, sel.h));
             let r = beside(ui.s(380.0).min(monitor.w as f32), options_height(ui, video));
             panel(ui, r);
-            if options_panel(ui, r.inset(ui.s(14.0)), &mut self.options, &self.microphones, video) {
+            if options_panel(ui, r.inset(ui.s(14.0)), &mut self.options, &self.devices, video) {
                 post(Msg::Options(self.options.clone()));
             }
         }
@@ -416,13 +480,15 @@ impl Overlay {
     fn mouse(&mut self, ui: &mut Ui) {
         let at = (ui.input.mouse.0 as i32, ui.input.mouse.1 as i32);
         let reach = ui.s(8.0) as i32;
+        let near = ui.s(5.0);
         let hit = self.model.hit(at, reach);
         if let Some(sel) = self.model.selection().filter(|_| self.tool.is_some() || !self.drawing.is_empty()) {
             // Pressing outside would start a new selection and lose the drawing.
             let clamped = (at.0.clamp(sel.x, sel.right()), at.1.clamp(sel.y, sel.bottom()));
             if ui.input.pressed && !ui.over_control {
                 match (hit, self.tool) {
-                    (Hit::Inside, Some(tool)) => self.drawing.press(tool, at, self.color, ui.scale),
+                    (Hit::Inside, Some(tool)) => self.drawing.press(tool, at, Style { color: self.color, size: self.size, scale: ui.scale }),
+                    (Hit::Inside, None) if self.drawing.grab(at, near) => {}
                     (Hit::Outside, _) => self.drawing.finish(),
                     _ => {
                         self.drawing.finish();
@@ -443,7 +509,11 @@ impl Overlay {
             self.model.moved(at);
         }
         if ui.input.released {
+            let clicked = self.model.dragging() && self.model.selection().is_none();
             self.model.release();
+            if let Some(w) = self.under(ui.input.mouse).filter(|_| clicked).map(|w| w.rect) {
+                self.model.choose(w);
+            }
         }
         if !ui.over_control {
             ui.pointer = match self.model.hit(at, reach) {
@@ -495,10 +565,13 @@ impl Overlay {
         if ui.take_key(u32::from(b'Z'), MOD_CONTROL) {
             self.drawing.undo();
         }
+        if ui.take_key(u32::from(b'Y'), MOD_CONTROL) || ui.take_key(u32::from(b'Z'), MOD_CONTROL | MOD_SHIFT) {
+            self.drawing.redo();
+        }
         if ui.take_key(u32::from(b'R'), 0)
             && let Ok(m) = self.recordable(sel)
         {
-            post(Msg::Record(place, m));
+            post(Msg::Record(place, m, self.chosen_window(sel)));
         }
     }
 }
@@ -519,11 +592,31 @@ fn swatch(ui: &Ui, c: &Canvas, r: R, color: u32, chosen: bool) {
     }
 }
 
+/// A dot as large as the lines will be.
+fn size_icon(ui: &Ui, c: &Canvas, r: R, size: usize, color: u32) {
+    let d = ui.s([4.0, 8.0, 14.0][size]);
+    c.fill_round(R::new(r.x + ((r.w - d) / 2.0).round(), r.y + ((r.h - d) / 2.0).round(), d, d), d / 2.0, color);
+}
+
 fn tool_icon(ui: &Ui, c: &Canvas, r: R, tool: Tool, color: u32) {
     let r = r.inset(ui.s(8.0));
     match tool {
         Tool::Arrow => c.polygon(&drawing::arrow((r.x + ui.s(1.0), r.bottom() - ui.s(1.0)), (r.right(), r.y), 0.55 * ui.scale), color),
+        Tool::Line => c.line(&[(r.x + ui.s(1.0), r.bottom() - ui.s(1.0)), (r.right() - ui.s(1.0), r.y + ui.s(1.0))], false, ui.s(2.0), color, 1.0),
         Tool::Frame => c.stroke_round(r.inset(ui.s(1.0)), 0.0, ui.s(2.0), color),
+        Tool::Ellipse => c.line(&drawing::ellipse(R { y: r.y + ui.s(2.0), h: r.h - ui.s(4.0), ..r }.inset(ui.s(1.0))), true, ui.s(2.0), color, 1.0),
+        Tool::Pen => {
+            let wave = |i: i32| (r.x + r.w * i as f32 / 24.0, r.y + r.h * (0.5 - 0.35 * (i as f32 / 24.0 * std::f32::consts::TAU).sin()));
+            c.line(&(0..=24).map(wave).collect::<Vec<_>>(), false, ui.s(2.0), color, 1.0);
+        }
+        Tool::Marker => {
+            c.line(&[(r.x + ui.s(3.0), r.bottom() - ui.s(5.0)), (r.right() - ui.s(3.0), r.y + ui.s(5.0))], false, ui.s(7.0), color, 0.5);
+            c.line(&[(r.x, r.bottom()), (r.right(), r.bottom())], false, ui.s(1.0), color, 1.0);
+        }
+        Tool::Number => {
+            c.line(&drawing::ellipse(r.inset(-ui.s(1.0))), true, ui.s(1.5), color, 1.0);
+            c.text(r, "1", Font::Bold, ui.s(12.0), Align::Center, color);
+        }
         Tool::Text => c.text(r.inset(-ui.s(4.0)), "T", Font::Bold, ui.s(18.0), Align::Center, color),
         Tool::Blur => {
             let side = r.w / 4.0;
@@ -597,12 +690,14 @@ mod pictures {
         model.moved((760, 330));
         model.release();
         let mut drawing = Drawing::default();
-        for (tool, from, to) in [(Tool::Arrow, (100, 250), (260, 120)), (Tool::Frame, (300, 90), (460, 180)), (Tool::Blur, (500, 90), (640, 170))] {
-            drawing.press(tool, from, 0, 1.0);
+        for (tool, from, to) in [(Tool::Arrow, (100, 250), (260, 120)), (Tool::Frame, (300, 90), (460, 180)), (Tool::Blur, (500, 90), (640, 170)), (Tool::Ellipse, (300, 190), (460, 240)), (Tool::Marker, (120, 300), (280, 300))] {
+            drawing.press(tool, from, Style { color: 0, size: 0, scale: 1.0 });
             drawing.moved(to, &picture);
             drawing.release();
         }
-        drawing.press(Tool::Text, (300, 260), 2, 1.0);
+        drawing.press(Tool::Number, (120, 90), Style { color: 1, size: 0, scale: 1.0 });
+        drawing.release();
+        drawing.press(Tool::Text, (300, 260), Style { color: 2, size: 0, scale: 1.0 });
         "Žluť 1€ 😀".chars().for_each(|c| drawing.type_char(c));
         let mut view = Overlay {
             bitmap: None,
@@ -610,14 +705,16 @@ mod pictures {
             drawing,
             tool: Some(Tool::Text),
             color: 2,
+            size: 1,
             show_colors: false,
             watermark,
             monitors: vec![desktop],
             scales: vec![1.0],
+            windows: Vec::new(),
             picture,
             options: RecordOptions::default(),
             show_options,
-            microphones: Vec::new(),
+            devices: Devices::default(),
         };
         window_picture(name, &mut view, (w as u32, h as u32), 1.0, ThemeChoice::Dark);
     }

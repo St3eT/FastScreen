@@ -5,9 +5,9 @@ use std::time::Duration;
 use crate::app::{Msg, post};
 use crate::geometry::{MonitorInfo, Rect, toolbar_position, video_size};
 use crate::i18n::{t, tf};
-use crate::platform::Result;
+use crate::platform::{Result, camera, clip};
 use crate::platform::frame::Frame;
-use crate::recorder::{MAX_VIDEO, Watch};
+use crate::recorder::{MAX_VIDEO, Watch, microphones};
 use crate::settings::{Quality, RecordOptions};
 use crate::state;
 use crate::ui::canvas::{Align, Font, R, measure};
@@ -30,12 +30,47 @@ fn scaled(region: Option<(i32, i32)>) -> Option<(u32, u32)> {
 }
 
 pub fn options_height(ui: &Ui, region: Option<(i32, i32)>) -> f32 {
-    let rows = if scaled(region).is_some() { 7.0 } else { 6.0 };
+    let rows = 6 + [camera::AVAILABLE, clip::AVAILABLE, scaled(region).is_some()].into_iter().filter(|shown| *shown).count();
+    let rows = rows as f32;
     ui.s(28.0) + rows * ui.s(ROW) + (rows - 1.0) * ui.s(GAP)
 }
 
-/// The six video options. `region` adds a note when the video will be scaled down.
-pub fn options_panel(ui: &mut Ui, r: R, o: &mut RecordOptions, mics: &[(String, String)], region: Option<(i32, i32)>) -> bool {
+/// What can be chosen for a video, as (id, name).
+#[derive(Default)]
+pub struct Devices {
+    microphones: Vec<(String, String)>,
+    cameras: Vec<(String, String)>,
+}
+
+impl Devices {
+    pub fn connected() -> Devices {
+        Devices { microphones: microphones(), cameras: camera::cameras() }
+    }
+}
+
+/// A list with "Off" first. A chosen device that is not connected stays in it.
+fn device(ui: &mut Ui, r: R, connected: &[(String, String)], (off, missing): (&str, &str), chosen: &mut Option<String>) {
+    let mut ids: Vec<Option<&str>> = vec![None];
+    let mut names = vec![off.to_owned()];
+    for (id, name) in connected {
+        ids.push(Some(id));
+        names.push(name.clone());
+    }
+    let before = chosen.clone();
+    if let Some(id) = &before
+        && !ids.contains(&Some(id))
+    {
+        ids.push(Some(id));
+        names.push(missing.to_owned());
+    }
+    let mut at = ids.iter().position(|id| *id == before.as_deref()).unwrap_or(0);
+    if ui.dropdown(r, &names, &mut at) {
+        *chosen = ids[at].map(str::to_owned);
+    }
+}
+
+/// The video options. `region` adds a note when the video will be scaled down.
+pub fn options_panel(ui: &mut Ui, r: R, o: &mut RecordOptions, devices: &Devices, region: Option<(i32, i32)>) -> bool {
     let before = o.clone();
     let (row, step) = (ui.s(ROW), ui.s(ROW) + ui.s(GAP));
     let split = (r.w * 0.46).round();
@@ -59,28 +94,24 @@ pub fn options_panel(ui: &mut Ui, r: R, o: &mut RecordOptions, mics: &[(String, 
     o.countdown = [0, 3][countdown];
 
     ui.label(name(3.0), t("video_mic"));
-    let mut ids: Vec<Option<&str>> = vec![None];
-    let mut names = vec![t("video_mic_off").to_owned()];
-    for (id, name) in mics {
-        ids.push(Some(id));
-        names.push(name.clone());
-    }
-    if let Some(id) = &before.microphone
-        && !ids.contains(&Some(id))
-    {
-        ids.push(Some(id));
-        names.push(t("mic_lost").to_owned());
-    }
-    let mut mic = ids.iter().position(|id| *id == before.microphone.as_deref()).unwrap_or(0);
-    if ui.dropdown(field(3.0), &names, &mut mic) {
-        o.microphone = ids[mic].map(str::to_owned);
+    device(ui, field(3.0), &devices.microphones, (t("video_mic_off"), t("mic_lost")), &mut o.microphone);
+    let mut last = 4.0;
+    if camera::AVAILABLE {
+        ui.label(name(last), t("video_camera"));
+        device(ui, field(last), &devices.cameras, (t("video_camera_off"), t("camera_lost")), &mut o.camera);
+        last += 1.0;
     }
 
-    ui.checkbox(line(4.0), t("video_sound"), &mut o.system_audio);
-    ui.checkbox(line(5.0), t("video_cursor"), &mut o.cursor);
+    ui.checkbox(line(last), t("video_sound"), &mut o.system_audio);
+    ui.checkbox(line(last + 1.0), t("video_cursor"), &mut o.cursor);
+    last += 2.0;
+    if clip::AVAILABLE {
+        ui.checkbox(line(last), t("video_edit"), &mut o.edit);
+        last += 1.0;
+    }
     if let Some((w, h)) = scaled(region) {
         let text = tf("video_scaled", &[("w", &w.to_string()), ("h", &h.to_string())]);
-        ui.text(line(6.0), &text, Font::Text, Align::Left, ui.palette.muted);
+        ui.text(line(last), &text, Font::Text, Align::Left, ui.palette.muted);
     }
     *o != before
 }
@@ -117,7 +148,8 @@ fn panel_widths(scale: f32) -> [f32; 4] {
 }
 
 impl Controls {
-    pub fn show(region: Rect, monitor: MonitorInfo, watch: Watch) -> Result<Controls> {
+    /// A recorded window has a border from the system instead of the frame.
+    pub fn show(region: Rect, monitor: MonitorInfo, watch: Watch, framed: bool) -> Result<Controls> {
         let s = |v: f32| (v * monitor.scale).round();
         let w = panel_widths(monitor.scale).iter().sum::<f32>() + 3.0 * s(4.0) + 2.0 * s(6.0);
         let h = s(44.0);
@@ -125,7 +157,7 @@ impl Controls {
         let place = Rect { x, y, w: w as i32, h: h as i32 };
         let panel = Window::create(Kind::Floating, "FastScreen", place, monitor.scale, Box::new(Panel { watch }))?;
         panel.set_timer(200);
-        Ok(Controls { _frame: frame(region, monitor).ok(), panel })
+        Ok(Controls { _frame: framed.then(|| frame(region, monitor).ok()).flatten(), panel })
     }
 }
 

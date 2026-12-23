@@ -58,7 +58,7 @@ Once a day FastScreen asks GitHub for the latest release. It sends nothing about
 
 ## Removing it
 
-Uninstall FastScreen in Windows Settings under **Apps → Installed apps**. Your settings, screenshots and videos stay.
+Right-click the tray icon and choose **Uninstall…**, or uninstall FastScreen in Windows Settings under **Apps → Installed apps**. Your settings, screenshots and videos stay.
 
 To run it from another place, such as a USB drive, without installing, start it with `FastScreen.exe --portable`.
 

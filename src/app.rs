@@ -80,6 +80,7 @@ pub enum Msg {
     AnnounceUpdate,
     UpdateChecked(std::io::Result<Option<Update>>),
     InstallUpdate,
+    Uninstall,
 }
 
 static QUEUE: Mutex<VecDeque<Msg>> = Mutex::new(VecDeque::new());
@@ -329,6 +330,12 @@ impl App {
             Msg::CheckUpdate => self.check_update(),
             Msg::AnnounceUpdate => self.announce_update(),
             Msg::UpdateChecked(result) => self.update_checked(result),
+            Msg::Uninstall => {
+                // It closes this program, after a recording is finished.
+                if let Err(e) = install::start_uninstall() {
+                    log(&format!("uninstall: {e}"));
+                }
+            }
             Msg::InstallUpdate => self.install_update(),
         }
     }
@@ -615,6 +622,7 @@ impl App {
                 }
             }
             Command::Update => self.offer_update(),
+            Command::Uninstall => self.ask_uninstall(),
             Command::Quit => {
                 self.finish_recording();
                 unsafe { PostQuitMessage(0) };
@@ -679,6 +687,20 @@ impl App {
                 }
             });
         }
+    }
+
+    fn ask_uninstall(&mut self) {
+        let q = dialog::Question {
+            title: t("ask_uninstall_title").into(),
+            text: t("ask_uninstall_text").into(),
+            hotkey: None,
+            buttons: vec![(t("uninstall").into(), ButtonKind::Danger), (t("cancel").into(), ButtonKind::Normal)],
+        };
+        self.ask(q, |button, _| {
+            if button == 0 {
+                post(Msg::Uninstall);
+            }
+        });
     }
 
     fn install_update(&mut self) {

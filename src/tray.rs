@@ -8,6 +8,7 @@ use windows::core::{HSTRING, PCSTR, PCWSTR, w};
 
 use crate::hotkey::label_of;
 use crate::i18n::{Lang, t, tf};
+use crate::install::is_installed;
 use crate::settings::{Settings, ThemeChoice};
 use crate::ui::theme;
 use crate::ui::window::load_icon;
@@ -25,6 +26,7 @@ pub enum Command {
     Theme(ThemeChoice),
     Autostart,
     Update,
+    Uninstall,
     Quit,
 }
 
@@ -142,6 +144,9 @@ pub fn menu(window: HWND, settings: &Settings, autostart: bool, update: Option<&
     m.line();
     if let Some(version) = update {
         m.item(&mut c, &tf("menu_update", &[("version", version)]), false, Command::Update);
+    }
+    if is_installed() {
+        m.item(&mut c, t("menu_uninstall"), false, Command::Uninstall);
     }
     m.item(&mut c, t("menu_quit"), false, Command::Quit);
     unsafe {

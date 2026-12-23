@@ -2,6 +2,10 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.1.1
+
+- The tray menu has a new item, Uninstall…, which removes the program after you confirm it. Settings, screenshots and videos stay.
+
 ## 1.1.0
 
 - Draw over a screenshot before saving or copying it: arrows, frames, text and coarse squares that hide what is under them. The tools are beside the selected area, with six colors and undo.

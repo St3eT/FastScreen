@@ -193,6 +193,11 @@ pub fn register() {
     }
 }
 
+/// Uninstalls from the running program, as Windows would.
+pub fn start_uninstall() -> Result<()> {
+    Command::new(std::env::current_exe()?).arg(UNINSTALL).spawn().map(|_| ())
+}
+
 /// Moves the program to a temporary folder, which Windows clears on its own.
 fn move_away(exe: &Path) -> Result<()> {
     let name = format!("FastScreen-removed-{}.exe", std::process::id());
@@ -207,6 +212,8 @@ fn move_away(exe: &Path) -> Result<()> {
 /// Removes the program. Settings, screenshots and videos stay.
 pub fn uninstall() {
     let Some(p) = places().filter(runs_from) else { return };
+    // A folder in use could not be removed.
+    let _ = std::env::set_current_dir(std::env::temp_dir());
     if let Err(e) = close_running() {
         log(&format!("not uninstalled: {e}"));
         return;

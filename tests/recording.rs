@@ -294,6 +294,7 @@ fn clicks_and_shortcuts_are_painted_only_when_asked_for() {
         let white = CreateWindowExW(WS_EX_TOPMOST, w!("STATIC"), w!("FastScreen test"), WS_POPUP | WS_VISIBLE | WINDOW_STYLE(6), x, y, 400, 300, None, None, None, None).unwrap();
         let _ = UpdateWindow(white);
         sleep(Duration::from_millis(300));
+        let _ = SetForegroundWindow(white);
         // The label is dark and in the middle of the bottom.
         let dark = |c: &Clip| (200..290).any(|y| c.last[(y * 400 + 200) * 4] < 60);
         assert!(dark(&record(true, None)), "area");

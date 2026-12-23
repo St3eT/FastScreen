@@ -12,13 +12,13 @@
 - **Screenshots:** press PrtSc, drag an area, then save it as PNG or JPEG, or copy it.
 - **Drawing:** arrows, lines, frames, ellipses, a pen, a highlighter, text and numbered steps in six colors and three sizes, or coarse squares that hide a part of the picture. Finished shapes can be moved.
 - **Watermark:** repeat your own text over the whole screenshot, for example the name of the person you send it to. If the picture gets around, you can tell whose copy it was. Off by default.
-- **Pin to the desktop:** keep a screenshot in a small window above the others, for example to copy something from it.
+- **Pin to the desktop:** keep a screenshot in a small window above the others, for example to copy something from it. Later screenshots and videos show it too, except videos on a Mac.
 - **QR codes:** select one to copy its text or open its web address.
 - **Video of the same area:** MP4 at 30 or 60 frames per second, as a small file or in high quality.
 - **Video of one window** (Windows): click a window instead of dragging. The video follows it when it moves and does not show what covers it.
 - **Trimming and GIF** (Windows): cut off the beginning and the end of a video, save the rest as a new video or as a GIF.
 - **Camera** (Windows): put a small picture from your camera over the recorded area and drag it where you like.
-- **Clicks and shortcuts in a video** (Windows): circles mark clicks, and shortcuts such as Ctrl+C are written at the bottom. Always off until you turn it on for one recording, and ordinary typing is never shown.
+- **Clicks and shortcuts in a video** (Windows): circles mark clicks, and shortcuts such as Ctrl+C are written at the bottom. Always off until you turn it on for one recording, and ordinary typing is never shown. For safety, neither are shortcuts with both Ctrl and Alt.
 - **Sound:** computer sound, a microphone, or both.
 - **Control while recording:** pause, stop or discard. The frame and the panel never appear in the video.
 - **Ready to paste:** a finished video is on the clipboard as a file.

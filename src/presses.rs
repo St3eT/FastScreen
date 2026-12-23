@@ -17,13 +17,11 @@ pub type Held = [bool; 256];
 
 /// The modifiers in `held`, or `None` when characters are being typed with them.
 fn modifiers(held: &Held) -> Option<u32> {
-    // Windows reports AltGr as the left Ctrl with the right Alt.
-    if held[0xA5] && held[0xA2] {
-        return None;
-    }
     let any = |keys: &[usize]| keys.iter().any(|k| held[*k]);
     let names = [(MOD_CONTROL, &[0x11, 0xA2, 0xA3][..]), (MOD_ALT, &[0x12, 0xA4, 0xA5]), (MOD_SHIFT, &[0x10, 0xA0, 0xA1]), (MOD_WIN, &[0x5B, 0x5C])];
-    Some(names.into_iter().filter(|(_, keys)| any(keys)).map(|(m, _)| m).sum())
+    let all: u32 = names.into_iter().filter(|(_, keys)| any(keys)).map(|(m, _)| m).sum();
+    // Windows takes Ctrl with Alt as AltGr, which types characters such as @.
+    (all & (MOD_CONTROL | MOD_ALT) != MOD_CONTROL | MOD_ALT).then_some(all)
 }
 
 /// Finds shortcuts among pressed keys.
@@ -48,8 +46,9 @@ impl Keys {
         }
         if let (Some(before), Some(now)) = (modifiers(&self.before), modifiers(held)) {
             let shortcut = |vk: u32| {
-                // Alt with these types a character by its number.
-                let digit = matches!(vk, 0x60..=0x69) && before & now & !MOD_SHIFT == MOD_ALT;
+                // Alt with the numeric keypad types a character by its number.
+                // Without NumLock the keypad sends arrows and their neighbours.
+                let digit = matches!(vk, 0x60..=0x69 | 0x21..=0x28 | 0x2D | 0x2E | 0x0C) && before & now & !MOD_SHIFT == MOD_ALT;
                 let h = Hotkey { modifiers: before & now, vk };
                 (!digit && crate::hotkey::is_usable(h)).then_some(h)
             };
@@ -178,7 +177,7 @@ mod tests {
 
     #[test]
     fn typing_is_never_shown() {
-        let typing: [&[&[usize]]; 7] = [
+        let typing: [&[&[usize]]; 10] = [
             &[&[C], &[]],
             &[&[SHIFT], &[SHIFT, C], &[C]],
             // The last letter of a word is still held when Ctrl comes.
@@ -188,6 +187,11 @@ mod tests {
             // AltGr+V is @ on a Czech keyboard, in whatever order they are released.
             &[&[CTRL], &[CTRL, ALT_GR], &[CTRL, ALT_GR, 0x56], &[CTRL, 0x56], &[0x56]],
             &[&[CTRL, ALT_GR], &[CTRL, ALT_GR, 0x56], &[ALT_GR, 0x56], &[0x56]],
+            // Windows takes Ctrl+Alt as AltGr, whichever of them it is.
+            &[&[CTRL, ALT], &[CTRL, ALT, 0x56], &[ALT, 0x56]],
+            &[&[0xA3, ALT_GR], &[0xA3, ALT_GR, 0x56]],
+            // The numeric keypad without NumLock sends arrows.
+            &[&[ALT], &[ALT, 0x27], &[ALT], &[ALT, 0x25]],
             // Alt+64 is @ everywhere.
             &[&[ALT], &[ALT, 0x66], &[ALT], &[ALT, 0x64]],
         ];

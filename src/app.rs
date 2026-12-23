@@ -508,9 +508,12 @@ impl App {
         let middle = (r.x + r.w / 2, r.y + r.h / 2);
         let scale = system::monitors().iter().find(|m| m.rect.contains(middle)).map_or(1.0, |m| m.scale);
         let place = Rect { w: image.w as i32, h: image.h as i32, ..r };
-        self.input(Input::Cancel);
-        if let Err(e) = pin::show(image, place, scale) {
-            log(&format!("pin: {e}"));
+        match pin::show(image, place, scale) {
+            Ok(_) => self.input(Input::Cancel),
+            Err(e) => {
+                log(&format!("pin: {e}"));
+                self.notify(t("capture_failed"), &platform::reason(&e), None);
+            }
         }
     }
 

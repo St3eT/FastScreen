@@ -275,6 +275,8 @@ impl Host {
             let now = self.window.inner_size();
             let r = resized(Rect { x: at.x, y: at.y, w: now.width as i32, h: now.height as i32 }, self.mouse.get(), to);
             self.window.set_outer_position(PhysicalPosition::new(r.x, r.y));
+            let mouse = self.mouse.get();
+            self.mouse.set((mouse.0 - (r.x - at.x) as f32, mouse.1 - (r.y - at.y) as f32));
             let _ = self.window.request_inner_size(winit::dpi::PhysicalSize::new(r.w as u32, r.h as u32));
         }
         if drag {
@@ -330,8 +332,8 @@ impl Host {
                 self.down.set(pressed);
                 self.run(None, Input { pressed, released: !pressed, ..Default::default() });
             }
-            WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } => {
-                self.run(None, Input { right_pressed: true, ..Default::default() });
+            WindowEvent::MouseInput { state: ElementState::Released, button: MouseButton::Right, .. } => {
+                self.run(None, Input { right_clicked: true, ..Default::default() });
             }
             WindowEvent::MouseWheel { delta, .. } => {
                 let wheel = match delta {

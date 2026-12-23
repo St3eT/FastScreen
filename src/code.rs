@@ -23,16 +23,22 @@ pub fn read(image: &Image) -> Option<String> {
     })
 }
 
-/// Whether `text` is a web address, the only thing that may be opened.
+/// The most characters the panel shows.
+pub const LONGEST: usize = 240;
+
+/// Whether `text` is a web address, the only thing that may be opened. It has
+/// to be seen whole, and nothing may stand before the name of the server.
 pub fn is_link(text: &str) -> bool {
     let start = |s: &str| text.get(..s.len()).is_some_and(|t| t.eq_ignore_ascii_case(s)) && text.len() > s.len();
-    (start("https://") || start("http://")) && !text.contains(|c: char| c.is_whitespace() || c.is_control() || c == '"')
+    let server = text.split(['/', '\\', '?', '#']).nth(2).unwrap_or("");
+    let plain = shown(text, LONGEST) == text && !text.contains(|c: char| c.is_whitespace() || c == '"');
+    (start("https://") || start("http://")) && plain && !server.contains('@')
 }
 
 /// One line for the panel, at most `length` characters. Invisible characters
 /// become spaces, because they could make an address look like another one.
 pub fn shown(text: &str, length: usize) -> String {
-    let hidden = |c: char| c.is_control() || matches!(c, '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}');
+    let hidden = |c: char| c.is_control() || matches!(c, '\u{AD}' | '\u{61C}' | '\u{200B}'..='\u{200F}' | '\u{2028}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}');
     let line: String = text.trim().chars().map(|c| if hidden(c) { ' ' } else { c }).collect();
     if line.chars().count() <= length { line } else { line.chars().take(length - 1).chain(['…']).collect() }
 }
@@ -76,6 +82,15 @@ pub(crate) mod tests {
         for text in ["", "https://", "file:///C:/a.exe", r"C:\a.exe", "ms-settings:", "javascript:alert(1)", "https://a.com b", "https://a.com\n", " https://a.com", "https://a\" /x", "žluť"] {
             assert!(!is_link(text), "{text}");
         }
+    }
+
+    #[test]
+    fn misleading_addresses_cannot_be_opened() {
+        let long = format!("https://bank.example%2F{}@evil.example", "a".repeat(300));
+        for text in [&long, "https://bank.example@evil.example/", "https://a.com/\u{202E}gpj", "https://a.com/\u{AD}b", "https://a.com/\u{61C}b"] {
+            assert!(!is_link(text), "{text}");
+        }
+        assert!(is_link("https://a.com/@user?mail=a@b.cz"));
     }
 
     #[test]

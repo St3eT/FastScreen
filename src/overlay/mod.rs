@@ -570,7 +570,7 @@ impl Overlay {
     }
 
     fn keys(&mut self, ui: &mut Ui) {
-        if ui.take_key(VK_ESCAPE, 0) || ui.input.right_pressed {
+        if ui.take_key(VK_ESCAPE, 0) || ui.input.right_clicked {
             self.back();
         }
         let Some(sel) = self.model.selection().filter(|_| !self.model.dragging()) else { return };
@@ -601,7 +601,7 @@ impl Overlay {
 /// Shows what a QR code says. Nothing opens without a click.
 fn code_panel(ui: &mut Ui, text: &str, monitor: Rect, place: impl Fn(f32, f32) -> R) {
     let (pad, h, gap) = (ui.s(12.0), ui.s(32.0), ui.s(4.0));
-    let shown = code::shown(text, 240);
+    let shown = code::shown(text, code::LONGEST);
     let widest = ui.s(380.0).min(monitor.w as f32) - 2.0 * pad;
     let one = measure(&shown, Font::Text, ui.s(TEXT), None).0;
     let lines = measure(&shown, Font::Text, ui.s(TEXT), Some(widest)).1;

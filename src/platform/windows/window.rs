@@ -278,10 +278,21 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let _ = ReleaseCapture();
             }
             WM_MOUSEWHEEL => {
+                // On the screen, unlike other positions.
+                let (x, y) = at(lp);
+                let mut p = POINT { x: x as i32, y: y as i32 };
+                let _ = ScreenToClient(hwnd, &mut p);
+                host.mouse.set((p.x as f32, p.y as f32));
                 let wheel = f32::from((wp.0 >> 16) as i16) / WHEEL_DELTA as f32;
                 host.run(hwnd, None, Input { wheel, ..Default::default() });
             }
-            WM_RBUTTONDOWN => host.run(hwnd, None, Input { right_pressed: true, ..Default::default() }),
+            WM_RBUTTONDOWN => {
+                SetCapture(hwnd);
+            }
+            WM_RBUTTONUP if GetCapture() == hwnd => {
+                let _ = ReleaseCapture();
+                host.run(hwnd, None, Input { right_clicked: true, ..Default::default() });
+            }
             // Held Enter or Escape would answer the next thing too.
             WM_KEYDOWN if lp.0 >> 30 & 1 == 1 && (wp.0 == usize::from(VK_RETURN.0) || wp.0 == usize::from(VK_ESCAPE.0)) => {}
             WM_KEYDOWN | WM_SYSKEYDOWN if !(msg == WM_SYSKEYDOWN && wp.0 == usize::from(VK_F4.0)) => {

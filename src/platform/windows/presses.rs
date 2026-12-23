@@ -60,6 +60,14 @@ impl Watcher {
         (r.left, r.top)
     }
 
+    /// Whether keys go to what is recorded. For an area they always do.
+    fn is_used(&self) -> bool {
+        self.window.is_none_or(|w| unsafe {
+            let front = GetForegroundWindow();
+            front == w || GetAncestor(front, GA_ROOTOWNER) == w
+        })
+    }
+
     /// Whether a click there belongs into the video.
     fn belongs(&self, at: POINT) -> bool {
         unsafe {
@@ -74,7 +82,7 @@ impl Watcher {
     /// Called often. Nothing is kept while the recording is not `running`.
     pub fn look(&mut self, now: i64, running: bool) {
         let held = held();
-        let shortcut = self.keys.look(&held).filter(|h| Some(*h) != self.own);
+        let shortcut = self.keys.look(&held).filter(|h| Some(*h) != self.own && self.is_used());
         let mut at = POINT::default();
         let _ = unsafe { GetCursorPos(&mut at) };
         // These are the buttons of the mouse itself, which can be swapped.

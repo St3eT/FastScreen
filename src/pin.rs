@@ -84,7 +84,7 @@ impl View for Pinned {
             // Without an edge it would look like a part of what is behind it.
             c.stroke_round(ui.area, 0.0, ui.s(1.0).max(1.0), ui.palette.accent);
         }
-        if ui.input.right_pressed {
+        if ui.input.right_clicked {
             ui.close = true;
         }
         if !ui.over_control {

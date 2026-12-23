@@ -7,7 +7,7 @@ Asked for on 2026-12-23. Everything stays on the computer. 1.4.0 does not wait f
    above others. Drag it to move it; the wheel makes it smaller and back to
    full size; buttons shown under the mouse copy, save and close it; the right
    button closes it. It is an ordinary part of the screen, so screenshots and
-   videos show it. Pins are gone when the program ends. All systems.
+   videos show it, except videos on a Mac, which leave out the whole program. Pins are gone when the program ends. All systems.
 2. **Clicks and shortcuts in a video.** A video option that is always off
    and turned on for one recording only; it is never saved (the owner's wish). A
    circle follows the mouse while a button is held and fades after it, yellow
@@ -15,8 +15,9 @@ Asked for on 2026-12-23. Everything stays on the computer. 1.4.0 does not wait f
    bottom for a second and a half. It is painted into the video, not on the
    screen, so it works for a recorded window too. Windows only.
    - **Only shortcuts, never typing:** a key counts when Ctrl, Alt or Win was
-     already held, or when it is a function key. AltGr and Alt with the numeric
-     keypad type characters, so they never count. Nothing is stored or logged,
+     already held, or when it is a function key. Ctrl with Alt (which is AltGr)
+     and Alt with the numeric keypad or arrows can type characters, so they never
+     count, not even as real shortcuts. For a recorded window only its own keys do. Nothing is stored or logged,
      and keys are only looked at while such a recording runs.
    - Clicks into FastScreen itself and its own shortcut are left out.
    - Windows does not tell an ordinary program about keys pressed in a window

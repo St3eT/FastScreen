@@ -44,7 +44,9 @@ pub struct Input {
     pub released: bool,
     /// The left button is held.
     pub down: bool,
-    pub right_pressed: bool,
+    /// The right button was pressed and released, so that the release does not
+    /// open a menu in whatever is under a window that closed.
+    pub right_clicked: bool,
     /// Turns of the wheel, away from the user is positive.
     pub wheel: f32,
     pub key: Option<Key>,

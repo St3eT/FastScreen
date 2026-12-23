@@ -1,0 +1,44 @@
+# Tests every pushed branch on all systems. Publishes nothing.
+name: Check
+
+on:
+  push:
+    branches: ["**"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            features: software
+          - os: ubuntu-24.04
+          - os: macos-latest
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      FASTSCREEN_PICTURES: ${{ github.workspace }}/pictures
+    steps:
+      - uses: actions/checkout@v5
+      - name: Test
+        run: |
+          mkdir pictures
+          set -o pipefail
+          cargo test --locked --lib --features "${{ matrix.features }}" 2>&1 | tee test.log
+      # Shown on the page of the run, where anyone can read it.
+      - name: What failed
+        if: failure()
+        run: |
+          text=$(grep -aE "^error|panicked at|test result|-->" -A3 test.log | tail -60 | sed 's/%/%25/g' | awk '{printf "%s%%0A", $0}')
+          echo "::error title=${{ matrix.os }}::$text"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: pictures-${{ matrix.os }}
+          path: pictures

@@ -91,3 +91,23 @@ impl View for Dialog {
         self.finish(self.question.buttons.len() - 1);
     }
 }
+
+#[cfg(all(test, any(not(windows), feature = "software")))]
+mod pictures {
+    use super::*;
+    use crate::render::window_picture;
+    use crate::settings::ThemeChoice;
+
+    #[test]
+    fn question() {
+        for (theme, name) in [(ThemeChoice::Light, "question-light"), (ThemeChoice::Dark, "question-dark")] {
+            let question = Question {
+                title: "Příliš žluťoučký kůň".into(),
+                text: "The video will be deleted and cannot be restored. This text is long enough to need a second line.".into(),
+                hotkey: Some(Hotkey { modifiers: 0, vk: 0x2C }),
+                buttons: vec![("Discard".into(), ButtonKind::Danger), ("Keep recording".into(), ButtonKind::Normal)],
+            };
+            window_picture(name, &mut Dialog { question, answer: None }, (420, 210), 1.0, theme);
+        }
+    }
+}

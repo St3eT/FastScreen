@@ -192,3 +192,27 @@ impl View for SettingsView {
         post(Msg::SettingsClosed);
     }
 }
+
+#[cfg(all(test, any(not(windows), feature = "software")))]
+mod pictures {
+    use super::*;
+    use crate::render::window_picture;
+    use crate::settings::ThemeChoice;
+
+    #[test]
+    fn settings() {
+        let s = Settings::default();
+        let draft = Draft { settings: s.clone(), autostart: true, opened_with: s.clone(), autostart_before: true };
+        let mut view = SettingsView {
+            draft: Rc::new(RefCell::new(draft)),
+            original_hotkey: s.hotkey,
+            tab: 0,
+            microphones: Vec::new(),
+            hotkey_taken: false,
+            listening: false,
+        };
+        window_picture("settings-dark", &mut view, (560, 400), 1.0, ThemeChoice::Dark);
+        view.tab = 3;
+        window_picture("settings-video-light", &mut view, (560, 400), 1.5, ThemeChoice::Light);
+    }
+}

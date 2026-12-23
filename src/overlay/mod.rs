@@ -470,3 +470,45 @@ impl View for Overlay {
         self.bitmap = None;
     }
 }
+
+#[cfg(all(test, any(not(windows), feature = "software")))]
+mod pictures {
+    use super::*;
+    use crate::render::window_picture;
+    use crate::settings::ThemeChoice;
+
+    #[test]
+    fn selection() {
+        let (w, h) = (900, 640);
+        let bgra = (0..w * h).flat_map(|i| [(i % w / 6) as u8, 120, (i / w / 4) as u8, 255]).collect();
+        let picture = Rc::new(Frozen { origin: (0, 0), w, h, bgra });
+        let desktop = Rect { x: 0, y: 0, w, h };
+        let mut model = Model::new(desktop);
+        model.press((60, 50), 5);
+        model.moved((760, 330));
+        model.release();
+        let mut drawing = Drawing::default();
+        for (tool, from, to) in [(Tool::Arrow, (100, 250), (260, 120)), (Tool::Frame, (300, 90), (460, 180)), (Tool::Blur, (500, 90), (640, 170))] {
+            drawing.press(tool, from, 0, 1.0);
+            drawing.moved(to, &picture);
+            drawing.release();
+        }
+        drawing.press(Tool::Text, (300, 260), 2, 1.0);
+        "Žluť 1€ 😀".chars().for_each(|c| drawing.type_char(c));
+        let mut view = Overlay {
+            bitmap: None,
+            model,
+            drawing,
+            tool: Some(Tool::Text),
+            color: 2,
+            show_colors: false,
+            monitors: vec![desktop],
+            scales: vec![1.0],
+            picture,
+            options: RecordOptions::default(),
+            show_options: true,
+            microphones: Vec::new(),
+        };
+        window_picture("selection", &mut view, (w as u32, h as u32), 1.0, ThemeChoice::Dark);
+    }
+}

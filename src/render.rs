@@ -443,6 +443,32 @@ impl Canvas {
     }
 }
 
+/// Draws a window without a window. Saved as PNG into the folder in
+/// `FASTSCREEN_PICTURES`, if there is one.
+#[cfg(test)]
+pub fn window_picture(name: &str, view: &mut dyn crate::ui::window::View, (width, height): (u32, u32), scale: f32, theme: crate::settings::ThemeChoice) {
+    use crate::screenshot::{Image, encode};
+    use crate::ui::theme::palette;
+    use crate::ui::widgets::{Input, Ui, UiState};
+
+    let (w, h) = ((width as f32 * scale) as u32, (height as f32 * scale) as u32);
+    let mut image = Image { w, h, bgra: vec![0; (w * h * 4) as usize] };
+    let input = Input { mouse: (-1.0, -1.0), ..Default::default() };
+    paint_over(w, h, &mut image.bgra, |c| {
+        let mut state = UiState::default();
+        let mut ui = Ui::new(&mut state, Some(c), input, palette(theme), scale, R::new(0.0, 0.0, w as f32, h as f32));
+        view.build(&mut ui);
+        ui.end();
+    })
+    .unwrap();
+    let colours: std::collections::HashSet<_> = image.bgra.as_chunks::<4>().0.iter().collect();
+    assert!(colours.len() > 20, "{name} is nearly empty: {} colours", colours.len());
+    if let Some(dir) = std::env::var_os("FASTSCREEN_PICTURES") {
+        let png = encode(&image, crate::settings::ImageFormat::Png, 100).unwrap();
+        std::fs::write(std::path::Path::new(&dir).join(format!("{name}.png")), png).unwrap();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

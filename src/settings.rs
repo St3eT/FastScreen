@@ -74,6 +74,7 @@ pub struct Settings {
     pub record: RecordOptions,
     /// Which of the drawing colours was used last.
     pub draw_color: usize,
+    pub draw_size: usize,
     /// Text repeated over every picture.
     pub watermark: bool,
     pub watermark_text: String,
@@ -96,6 +97,7 @@ impl Default for Settings {
             video_dir: None,
             record: RecordOptions::default(),
             draw_color: 0,
+            draw_size: 0,
             watermark: false,
             watermark_text: String::new(),
             updates: true,
@@ -117,7 +119,7 @@ impl Settings {
             };
         }
         apply!(
-            language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, watermark, watermark_text, updates, first_run_done,
+            language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, draw_size, watermark, watermark_text, updates, first_run_done,
             record.quality, record.fps, record.system_audio, record.microphone, record.cursor, record.countdown, record.edit,
         );
         s
@@ -167,6 +169,7 @@ pub fn load(path: &Path) -> Settings {
             edit: flag(rec, "edit", d.record.edit),
         },
         draw_color: int(&t, "draw_color").filter(|c| (0..6).contains(c)).unwrap_or(0) as usize,
+        draw_size: int(&t, "draw_size").filter(|c| (0..3).contains(c)).unwrap_or(0) as usize,
         watermark: flag(&t, "watermark", false),
         watermark_text: text(&t, "watermark_text").unwrap_or_default(),
         updates: flag(&t, "updates", d.updates),
@@ -197,6 +200,7 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
         put("video_dir", dir(p));
     }
     put("draw_color", (s.draw_color as i64).into());
+    put("draw_size", (s.draw_size as i64).into());
     put("watermark", s.watermark.into());
     put("watermark_text", s.watermark_text.clone().into());
     put("updates", s.updates.into());
@@ -260,10 +264,10 @@ mod tests {
 
     #[test]
     fn nonsense_values_are_repaired_and_the_rest_survives() {
-        let t = Temp::new("nonsense", Some("theme = \"dark\"\njpeg_quality = 500\ndraw_color = 9\nimage_format = 7\n[record]\nfps = 7\ncountdown = 9\ncursor = false\nquality = \"high\"\n"));
+        let t = Temp::new("nonsense", Some("theme = \"dark\"\njpeg_quality = 500\ndraw_color = 9\ndraw_size = 3\nimage_format = 7\n[record]\nfps = 7\ncountdown = 9\ncursor = false\nquality = \"high\"\n"));
         let s = load(&t.file());
         assert_eq!((s.theme, s.jpeg_quality, s.image_format), (ThemeChoice::Dark, 100, ImageFormat::Png));
-        assert_eq!(s.draw_color, 0);
+        assert_eq!((s.draw_color, s.draw_size), (0, 0));
         assert_eq!((s.record.fps, s.record.countdown, s.record.cursor, s.record.quality), (30, 0, false, Quality::High));
         let t = Temp::new("zero", Some("jpeg_quality = 0"));
         assert_eq!(load(&t.file()).jpeg_quality, 1);
@@ -308,6 +312,7 @@ mod tests {
             video_dir: Some(r"D:\v".into()),
             record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), cursor: false, countdown: 3, edit: true },
             draw_color: 4,
+            draw_size: 2,
             watermark: true,
             watermark_text: "Pro: Žofie \"Ž\"".into(),
             updates: false,

@@ -41,7 +41,8 @@ pub enum Msg {
     /// The area and what was drawn over it.
     Save(Rect, Vec<Shape>),
     Copy(Rect, Vec<Shape>),
-    DrawColor(usize),
+    /// The colour and the size used last.
+    DrawStyle(usize, usize),
     Watermark(bool, String),
     Record(Rect, usize),
     Options(RecordOptions),
@@ -248,8 +249,9 @@ impl App {
             Msg::Command(c) => self.command(c),
             Msg::Save(r, shapes) => self.save_picture(r, &shapes),
             Msg::Copy(r, shapes) => self.copy_picture(r, &shapes),
-            Msg::DrawColor(c) => {
-                self.settings.draw_color = c;
+            Msg::DrawStyle(color, size) => {
+                self.settings.draw_color = color;
+                self.settings.draw_size = size;
                 self.store();
             }
             Msg::Watermark(on, text) => {

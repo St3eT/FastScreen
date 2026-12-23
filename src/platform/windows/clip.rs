@@ -36,7 +36,7 @@ pub struct Shot {
     sample: IMFSample,
 }
 
-fn bytes(sample: &IMFSample) -> Res<Vec<u8>> {
+pub(super) fn bytes(sample: &IMFSample) -> Res<Vec<u8>> {
     unsafe {
         let buffer = sample.ConvertToContiguousBuffer()?;
         let (mut p, mut n) = (std::ptr::null_mut(), 0);

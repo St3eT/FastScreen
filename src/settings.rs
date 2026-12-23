@@ -33,6 +33,8 @@ pub struct RecordOptions {
     pub system_audio: bool,
     /// Device id, `None` when the microphone is off.
     pub microphone: Option<String>,
+    /// Device id, `None` when the camera is off.
+    pub camera: Option<String>,
     pub cursor: bool,
     /// Seconds, 0 or 3.
     pub countdown: u32,
@@ -42,7 +44,7 @@ pub struct RecordOptions {
 
 impl Default for RecordOptions {
     fn default() -> Self {
-        Self { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0, edit: false }
+        Self { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, camera: None, cursor: true, countdown: 0, edit: false }
     }
 }
 
@@ -120,7 +122,7 @@ impl Settings {
         }
         apply!(
             language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, draw_size, watermark, watermark_text, updates, first_run_done,
-            record.quality, record.fps, record.system_audio, record.microphone, record.cursor, record.countdown, record.edit,
+            record.quality, record.fps, record.system_audio, record.microphone, record.camera, record.cursor, record.countdown, record.edit,
         );
         s
     }
@@ -164,6 +166,7 @@ pub fn load(path: &Path) -> Settings {
             fps: if int(rec, "fps") == Some(60) { 60 } else { 30 },
             system_audio: flag(rec, "system_audio", d.record.system_audio),
             microphone: text(rec, "microphone"),
+            camera: text(rec, "camera"),
             cursor: flag(rec, "cursor", d.record.cursor),
             countdown: if int(rec, "countdown") == Some(3) { 3 } else { 0 },
             edit: flag(rec, "edit", d.record.edit),
@@ -216,6 +219,9 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
     if let Some(m) = &s.record.microphone {
         rec.insert("microphone".into(), m.clone().into());
     }
+    if let Some(c) = &s.record.camera {
+        rec.insert("camera".into(), c.clone().into());
+    }
     rec.insert("cursor".into(), s.record.cursor.into());
     rec.insert("countdown".into(), i64::from(s.record.countdown).into());
     rec.insert("edit".into(), s.record.edit.into());
@@ -258,7 +264,7 @@ mod tests {
         let s = load(&Temp::new("missing", None).file());
         assert_eq!(s.hotkey, Hotkey::default());
         assert_eq!((s.image_format, s.jpeg_quality, s.theme), (ImageFormat::Png, 90, ThemeChoice::System));
-        assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0, edit: false });
+        assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, camera: None, cursor: true, countdown: 0, edit: false });
         assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done && s.updates && !s.watermark);
     }
 
@@ -310,7 +316,7 @@ mod tests {
             jpeg_quality: 42,
             image_dir: Some(r"C:\Moje složka".into()),
             video_dir: Some(r"D:\v".into()),
-            record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), cursor: false, countdown: 3, edit: true },
+            record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), camera: Some(r"\\?\usb#1".into()), cursor: false, countdown: 3, edit: true },
             draw_color: 4,
             draw_size: 2,
             watermark: true,

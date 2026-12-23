@@ -7,11 +7,10 @@ mod watermark;
 use std::rc::Rc;
 
 use crate::app::{Msg, post};
-use crate::controls::{options_height, options_panel};
+use crate::controls::{Devices, options_height, options_panel};
 use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, toolbar_position, tools_position};
 use crate::i18n::{t, tf};
 use crate::platform;
-use crate::recorder::microphones;
 use crate::screenshot::Frozen;
 use crate::settings::{RecordOptions, Settings};
 use crate::state;
@@ -59,7 +58,7 @@ struct Overlay {
     windows: Vec<WindowInfo>,
     options: RecordOptions,
     show_options: bool,
-    microphones: Vec<(String, String)>,
+    devices: Devices,
 }
 
 /// A mouse position over nothing.
@@ -83,7 +82,7 @@ pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo
         picture,
         options: settings.record.clone(),
         show_options: false,
-        microphones: Vec::new(),
+        devices: Devices::default(),
     };
     Window::create(Kind::Overlay, "FastScreen", Rect { x, y, w, h }, 1.0, Box::new(view))
 }
@@ -436,7 +435,7 @@ impl Overlay {
             self.end_watermark();
             self.show_options = !self.show_options;
             if self.show_options {
-                self.microphones = microphones();
+                self.devices = Devices::connected();
             }
         }
         if ui.icon_button(slot(4), Some((Icon::Close, p.text)), "", ButtonKind::Flat) {
@@ -461,7 +460,7 @@ impl Overlay {
             let video = allowed.is_ok().then_some((sel.w, sel.h));
             let r = beside(ui.s(380.0).min(monitor.w as f32), options_height(ui, video));
             panel(ui, r);
-            if options_panel(ui, r.inset(ui.s(14.0)), &mut self.options, &self.microphones, video) {
+            if options_panel(ui, r.inset(ui.s(14.0)), &mut self.options, &self.devices, video) {
                 post(Msg::Options(self.options.clone()));
             }
         }
@@ -715,7 +714,7 @@ mod pictures {
             picture,
             options: RecordOptions::default(),
             show_options,
-            microphones: Vec::new(),
+            devices: Devices::default(),
         };
         window_picture(name, &mut view, (w as u32, h as u32), 1.0, ThemeChoice::Dark);
     }

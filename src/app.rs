@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
+use crate::camera::Bubble;
 use crate::clip::Format;
 use crate::geometry::{MonitorInfo, Rect};
 use crate::i18n::{self, Lang, t, tf};
@@ -50,6 +51,9 @@ pub enum Msg {
     Recorder(RecorderEvent),
     /// The editor saved a file, or why it could not.
     Exported(Format, Result<PathBuf, String>),
+    /// The first picture came.
+    CameraReady,
+    CameraLost(String),
     AskDiscard,
     Discard,
     AutostartAnswer(bool),
@@ -121,6 +125,7 @@ struct App {
     target_window: Option<isize>,
     recorder: Option<Recorder>,
     controls: Option<controls::Controls>,
+    camera: Option<Bubble>,
     settings_window: Option<(Window, Rc<RefCell<Draft>>)>,
     editor: Option<Window>,
     question: Option<Window>,
@@ -168,6 +173,7 @@ pub fn run(background: bool, news: Option<News>) -> platform::Result<()> {
         target_window: None,
         recorder: None,
         controls: None,
+        camera: None,
         settings_window: None,
         editor: None,
         question: None,
@@ -270,6 +276,19 @@ impl App {
             }
             Msg::Recorder(e) => self.recorder_event(e),
             Msg::Exported(format, result) => self.exported(format, result),
+            Msg::CameraReady => {
+                if let Some(c) = &mut self.camera
+                    && let Err(e) = c.show()
+                {
+                    log(&format!("camera window: {e}"));
+                }
+            }
+            Msg::CameraLost(why) => {
+                log(&format!("camera: {why}"));
+                if self.camera.take().is_some() {
+                    self.notify(t("camera_lost"), t("lost_text"), None);
+                }
+            }
             Msg::AskDiscard => self.ask_discard(),
             Msg::Discard => self.discard(),
             Msg::AutostartAnswer(yes) => {
@@ -326,6 +345,7 @@ impl App {
             Action::CloseOverlay => self.close_overlay(),
             Action::StartCountdown => {
                 self.close_overlay();
+                self.start_camera();
                 if let Some((region, monitor)) = self.target {
                     match controls::countdown(region, monitor, self.settings.record.countdown) {
                         Ok(w) => self.countdown = Some(w),
@@ -344,11 +364,13 @@ impl App {
                 if let Some(r) = &self.recorder {
                     r.stop();
                 }
+                self.camera = None;
             }
         }
         if self.state == State::Idle {
             self.close_countdown();
             self.controls = None;
+            self.camera = None;
             self.recorder = None;
             // Nothing is left to discard.
             if let Some(w) = self.discard_question.take().filter(|w| w.exists()) {
@@ -451,11 +473,24 @@ impl App {
         }
         let _ = fs::remove_file(&path);
         self.target = Some((region, monitor));
-        self.target_window = window;
+        // The camera is a window of its own, which only a recorded area shows.
+        self.target_window = window.filter(|_| !self.wants_camera());
         self.input(Input::RecordClicked);
     }
 
+    fn wants_camera(&self) -> bool {
+        platform::camera::AVAILABLE && self.settings.record.camera.is_some()
+    }
+
+    /// Already during the countdown, because cameras need a while.
+    fn start_camera(&mut self) {
+        if let (Some((region, monitor)), Some(id), true, None) = (self.target, self.settings.record.camera.clone(), self.wants_camera(), &self.camera) {
+            self.camera = Bubble::start(id, region, monitor).inspect_err(|e| log(&format!("camera: {e}"))).ok();
+        }
+    }
+
     fn start_recording(&mut self) {
+        self.start_camera();
         let Some((region, monitor)) = self.target else { return };
         let path = free_path(&self.video_dir(), system::local_time(), "mp4");
         let request = RecordRequest { region, monitor: monitor.handle, window: self.target_window, options: self.settings.record.clone(), path };

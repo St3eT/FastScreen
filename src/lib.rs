@@ -1,5 +1,6 @@
 pub mod app;
 pub mod args;
+pub mod camera;
 pub mod clip;
 pub mod controls;
 pub mod dialog;

@@ -5,12 +5,11 @@ use std::path::Path;
 use std::rc::Rc;
 
 use crate::app::{Msg, post};
-use crate::controls::options_panel;
+use crate::controls::{Devices, options_panel};
 use crate::geometry::{MonitorInfo, Rect};
 use crate::hotkey;
 use crate::i18n::{Lang, t, tf};
 use crate::platform::{self, system};
-use crate::recorder::microphones;
 use crate::settings::{ImageFormat, Settings, ThemeChoice};
 use crate::ui::canvas::{Align, Font, R};
 use crate::ui::widgets::{ButtonKind, ROW, Ui, VK_ESCAPE, VK_RETURN};
@@ -18,7 +17,7 @@ use crate::tray::Command;
 use crate::ui::window::{Kind, View, Window};
 use crate::update::{self, Look, Shown};
 
-const SIZE: (f32, f32) = (560.0, 400.0);
+const SIZE: (f32, f32) = (560.0, 440.0);
 
 /// Values being edited. Nothing is used until OK.
 pub struct Draft {
@@ -39,7 +38,7 @@ struct SettingsView {
     draft: Rc<RefCell<Draft>>,
     original_hotkey: crate::settings::Hotkey,
     tab: usize,
-    microphones: Vec<(String, String)>,
+    devices: Devices,
     hotkey_taken: bool,
     listening: bool,
     /// Kept up to date by the program.
@@ -55,7 +54,7 @@ pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo, shown: R
         draft: draft.clone(),
         original_hotkey: settings.hotkey,
         tab: 0,
-        microphones: microphones(),
+        devices: Devices::connected(),
         hotkey_taken: false,
         listening: false,
         shown,
@@ -199,7 +198,7 @@ impl View for SettingsView {
             4 => self.updates(ui, &mut rows),
             _ => {
                 let r = R::new(rows.x, rows.y, rows.w, 0.0);
-                options_panel(ui, r, &mut self.draft.borrow_mut().settings.record, &self.microphones, None);
+                options_panel(ui, r, &mut self.draft.borrow_mut().settings.record, &self.devices, None);
             }
         }
 
@@ -245,7 +244,7 @@ mod pictures {
             draft: Rc::new(RefCell::new(draft)),
             original_hotkey: s.hotkey,
             tab: 0,
-            microphones: Vec::new(),
+            devices: Devices::default(),
             hotkey_taken: false,
             listening: false,
             shown: Rc::new(RefCell::new(Shown { look: Look::Found("9.9.9".into()), checked: Some("2026-12-23 15:04".into()) })),

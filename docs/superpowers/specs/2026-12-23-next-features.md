@@ -14,8 +14,9 @@ own. Windows comes first; Linux and Mac hide what they cannot do yet.
 3. **Recording a window.** A click without dragging picks the window under the
    mouse. Such a recording follows the window when it moves and does not show
    what covers it. Changing the area turns it into an ordinary one.
-4. **Camera.** A round picture from the camera over the recorded area. It can
-   be dragged. It is an ordinary window, so it is recorded with the screen.
+4. **Camera.** A small picture from the camera over the recorded area. It can
+   be dragged. It is an ordinary window, so it is recorded with the screen; with
+   the camera on, a chosen window is therefore recorded as an area.
 5. **HDR monitors.** Captured in high precision and brought to the usual range
    by the brightness Windows uses for ordinary content.
 6. **Upload, licence, signature** wait for the owner's decisions.

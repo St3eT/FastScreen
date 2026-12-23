@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod autostart;
+pub mod camera;
 pub mod clip;
 pub mod clipboard;
 mod cursor;
@@ -9,6 +10,7 @@ mod cursor;
 pub mod direct2d;
 pub mod encoder;
 pub mod frame;
+mod hdr;
 pub mod hotkey;
 pub mod install;
 pub mod net;

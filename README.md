@@ -2,7 +2,7 @@
   <img src="assets/icon.png" width="96" alt="">
   <h1>FastScreen</h1>
   <p><b>Select an area. Save a screenshot, or record a video of it.</b></p>
-  <p><a href="https://github.com/St3eT/FastScreen/releases/latest">Download</a> for Windows, or try the preview for Linux</p>
+  <p><a href="https://github.com/St3eT/FastScreen/releases/latest">Download</a> for Windows, or try the preview for Linux and Mac</p>
 </div>
 
 ![Selected area with the toolbar and video options](docs/images/select.png)
@@ -55,6 +55,16 @@ If another program already uses PrtSc, FastScreen offers a different shortcut.
 
 On Wayland the system asks for permission to take a screenshot and to record a monitor. For a video, choose the monitor with the selected area.
 
+### Mac (Preview)
+
+> **Preview, not tested on real hardware.** It was only tried automatically on a virtual Mac. Please [report](https://github.com/St3eT/FastScreen/issues) what does not work, with your version of macOS and the log `~/Library/Logs/FastScreen.log`.
+
+1. You need macOS 15 or newer. Download `FastScreen-macos.zip` from the [latest release](https://github.com/St3eT/FastScreen/releases/latest), unpack it and move FastScreen to Applications.
+2. Open it. It is not signed by a registered developer, so macOS refuses the first time: go to **System Settings → Privacy & Security** and choose **Open Anyway**.
+3. Press **⌘⇧2** or click the icon in the menu bar. The first time, allow FastScreen to record the screen in **Privacy & Security**, then start it again.
+
+After every new version macOS may ask for this permission again.
+
 ## Shortcuts
 
 | Key | Action |
@@ -66,6 +76,8 @@ On Wayland the system asks for permission to take a screenshot and to record a m
 | Space, ← and → | In the video editor: play, one picture back or forward |
 | Ctrl+Z, Ctrl+Y | Undo and redo the drawing |
 | Esc or right click | Finish typing, put the tool away, then cancel |
+
+On a Mac use ⌘ instead of Ctrl, and ⌘⇧2 instead of PrtSc.
 
 A left click on the tray icon opens the selection. A right click opens the menu.
 
@@ -81,17 +93,17 @@ A GIF can have at most one minute and is at most 800 pixels wide or high.
 
 ![Settings in the dark and light appearance](docs/images/settings.png)
 
-Files go to a `FastScreen` folder in your Pictures and Videos unless you choose other folders.
+Files go to a `FastScreen` folder in your Pictures and Videos (Movies on a Mac) unless you choose other folders.
 
 ## Updates
 
-The preview for Linux only tells you about a new version, you download it by hand. The rest of this section is for Windows.
+The previews for Linux and Mac only tell you about a new version, you download it by hand. The rest of this section is for Windows.
 
 Once a day FastScreen asks GitHub for the latest release. It sends nothing about you or your computer. A newer version is downloaded, checked against the SHA-256 published by GitHub, and installed only after you confirm it. **Settings → Updates** shows your version and the time of the last check, and has a button to check right away. There you can also turn off **Download new versions automatically**; the program then connects to the internet only when you press the button.
 
 ## Removing it
 
-On Linux, turn off **Start when signing in** in the menu and delete the program. On Windows, right-click the tray icon and choose **Uninstall…**, or uninstall FastScreen in Windows Settings under **Apps → Installed apps**. Your settings, screenshots and videos stay.
+On Linux and Mac, turn off **Start when signing in** in the menu and delete the program. On Windows, right-click the tray icon and choose **Uninstall…**, or uninstall FastScreen in Windows Settings under **Apps → Installed apps**. Your settings, screenshots and videos stay.
 
 To run it from another place, such as a USB drive, without installing, start it with `FastScreen.exe --portable`.
 
@@ -114,7 +126,7 @@ cargo build --release
 cargo test --lib
 ```
 
-FastScreen is written in Rust. On Windows it uses the video encoder of the system, so there is nothing else to install. On Linux it uses GStreamer. The code also builds on a Mac, but nobody has run it there yet, so there is no download for it.
+FastScreen is written in Rust. On Windows and Mac it uses the video encoder of the system, so there is nothing else to install. On Linux it uses GStreamer.
 
 ## License
 

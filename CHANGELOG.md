@@ -4,6 +4,7 @@ Every version has its own section here. Its text becomes the description of the 
 
 ## 1.4.0
 
+- Preview for Mac with macOS 15 or newer: screenshots, drawing and video with sound. **It has only been tested automatically, not by a person on a real Mac**, so please report what does not work. How to start it is in the README.
 - Trim a finished video and save the part you want as a new video or as a GIF. Open it with **Edit last video…** in the tray menu, or turn on **Edit after recording** in the video options. The original always stays. Windows only for now.
 - Record one window: click it instead of dragging an area. The video follows the window when it moves and does not show what covers it. Windows only for now.
 - Camera: a small picture from your camera over the recorded area, which you can drag. It is off until you choose a camera in the video options. Windows only for now, and **not yet tested with a real camera**.

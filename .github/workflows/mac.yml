@@ -2,7 +2,7 @@ name: Mac
 # Only the trial on a Mac, on whichever kind GitHub has free.
 on:
   push:
-    branches: [feat/mac]
+    branches: [feat/mac, main]
 permissions:
   contents: read
 concurrency:

@@ -6,13 +6,16 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, WIN32_ERROR};
 use windows::Win32::System::Registry::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
+use crate::install::is_portable;
+
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 /// Where Task Manager keeps what the user switched off.
 const APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
 const NAME: PCWSTR = w!("FastScreen");
 
-fn run_command(exe: &Path) -> String {
-    format!("\"{}\" --background", exe.display())
+fn run_command(exe: &Path, portable: bool) -> String {
+    let portable = if portable { " --portable" } else { "" };
+    format!("\"{}\" --background{portable}", exe.display())
 }
 
 fn approved(value: Option<&[u8]>) -> bool {
@@ -41,7 +44,7 @@ pub fn is_enabled() -> bool {
 
 fn write_command() -> Result<()> {
     let exe = std::env::current_exe().map_err(|e| windows::core::Error::new(windows::core::HRESULT(-1), e.to_string()))?;
-    let text = HSTRING::from(run_command(&exe));
+    let text = HSTRING::from(run_command(&exe, is_portable()));
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(text.as_ptr().cast()), (text.len() as u32 + 1) * 2).ok() }
 }
 
@@ -65,7 +68,7 @@ pub fn set(on: bool) -> Result<()> {
 
 /// Follows the program when its file was moved. Never switches it on.
 pub fn repair_path() -> Result<()> {
-    let expected = std::env::current_exe().map(|e| run_command(&e)).unwrap_or_default();
+    let expected = std::env::current_exe().map(|e| run_command(&e, is_portable())).unwrap_or_default();
     match command() {
         Some(c) if c != expected => write_command(),
         _ => Ok(()),
@@ -78,7 +81,8 @@ mod tests {
 
     #[test]
     fn command_survives_spaces_in_the_path() {
-        assert_eq!(run_command(Path::new(r"C:\Moje složka\fastscreen.exe")), r#""C:\Moje složka\fastscreen.exe" --background"#);
+        assert_eq!(run_command(Path::new(r"C:\Moje složka\fastscreen.exe"), false), r#""C:\Moje složka\fastscreen.exe" --background"#);
+        assert!(run_command(Path::new("a.exe"), true).ends_with("--background --portable"));
     }
 
     #[test]

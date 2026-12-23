@@ -36,7 +36,7 @@ use crate::ui::widgets::ButtonKind;
 use crate::ui::window::{Window, refresh_all};
 use crate::update::{self, Update};
 use crate::win::{self, MonitorInfo};
-use crate::{autostart, clipboard, controls, dialog, hotkey, overlay};
+use crate::{autostart, clipboard, controls, dialog, hotkey, install, overlay};
 
 pub const MAIN_CLASS: PCWSTR = w!("FastScreenMain");
 /// A second copy of the program was started.
@@ -147,7 +147,13 @@ struct App {
     checked: Option<SystemTime>,
 }
 
-pub fn run(background: bool, updated: bool) -> Result<()> {
+/// Told once after the program starts.
+pub enum News {
+    Installed,
+    Updated,
+}
+
+pub fn run(background: bool, news: Option<News>) -> Result<()> {
     let settings = settings::load(&win::settings_file());
     apply_language(&settings);
     theme::set(settings.theme);
@@ -161,6 +167,7 @@ pub fn run(background: bool, updated: bool) -> Result<()> {
         let window = CreateWindowExW(WS_EX_TOOLWINDOW, MAIN_CLASS, w!("FastScreen"), WS_POPUP, 0, 0, 0, 0, None, None, Some(module), None)?;
         MAIN.store(window.0 as isize, Ordering::SeqCst);
         tray::show(window, false);
+        install::register();
         if let Err(e) = autostart::repair_path() {
             log(&format!("autostart path: {e}"));
         }
@@ -187,8 +194,10 @@ pub fn run(background: bool, updated: bool) -> Result<()> {
         // The first drawing loads the graphics driver, which would delay the first selection.
         drop(Canvas::new(window, 1, 1));
         app.begin(background);
-        if updated {
-            app.notify("FastScreen", &tf("updated", &[("version", env!("CARGO_PKG_VERSION"))]), None);
+        match news {
+            Some(News::Installed) => app.notify(t("installed"), t("installed_text"), None),
+            Some(News::Updated) => app.notify("FastScreen", &tf("updated", &[("version", env!("CARGO_PKG_VERSION"))]), None),
+            None => {}
         }
         SetTimer(Some(window), UPDATE, FIRST_CHECK, None);
         SetTimer(Some(window), TRIM, 3000, None);

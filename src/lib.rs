@@ -6,6 +6,7 @@ pub mod dialog;
 pub mod geometry;
 pub mod hotkey;
 pub mod i18n;
+pub mod install;
 pub mod log;
 pub mod mixer;
 pub mod naming;

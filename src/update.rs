@@ -14,6 +14,7 @@ use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHas
 use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
 use windows::core::{HSTRING, PCWSTR, w};
 
+use crate::install::{PORTABLE, is_portable};
 use crate::log::log;
 
 pub const PAGE: &str = "https://github.com/St3eT/FastScreen/releases/latest";
@@ -37,7 +38,7 @@ struct Release {
 }
 
 /// "v1.2.3" or "1.2.3".
-fn version(text: &str) -> Option<[u32; 3]> {
+pub fn version(text: &str) -> Option<[u32; 3]> {
     let parts: Option<Vec<u32>> = text.strip_prefix('v').unwrap_or(text).split('.').map(|p| p.parse().ok()).collect();
     parts?.try_into().ok()
 }
@@ -57,7 +58,7 @@ fn parse(json: &str, downloads: &str) -> Option<Release> {
     valid.then(|| Release { version: tag.trim_start_matches('v').to_owned(), url, sha256 })
 }
 
-fn sha256(data: &[u8]) -> String {
+pub fn sha256(data: &[u8]) -> String {
     let mut hash = [0u8; 32];
     let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash) };
     // An empty text matches no checksum.
@@ -65,7 +66,7 @@ fn sha256(data: &[u8]) -> String {
 }
 
 /// "FastScreen.exe.new" for "FastScreen.exe".
-fn beside(exe: &Path, what: &str) -> PathBuf {
+pub fn beside(exe: &Path, what: &str) -> PathBuf {
     let mut name = exe.as_os_str().to_owned();
     name.push(".");
     name.push(what);
@@ -77,7 +78,7 @@ fn is_stored(exe: &Path, hash: &str) -> bool {
 }
 
 /// Keeps the downloaded program beside the running one, if it is undamaged.
-fn store(exe: &Path, data: &[u8], hash: &str) -> Result<()> {
+pub fn store(exe: &Path, data: &[u8], hash: &str) -> Result<()> {
     if sha256(data) != hash {
         return Err(Error::other("the download is damaged"));
     }
@@ -88,7 +89,7 @@ fn store(exe: &Path, data: &[u8], hash: &str) -> Result<()> {
 }
 
 /// Windows lets a running program be renamed, but not overwritten.
-fn swap(exe: &Path) -> Result<()> {
+pub fn swap(exe: &Path) -> Result<()> {
     let new = beside(exe, "new");
     fs::metadata(&new)?;
     fs::rename(exe, beside(exe, "old"))?;
@@ -134,7 +135,12 @@ pub fn check() -> Result<Option<Update>> {
 pub fn install() -> Result<()> {
     let exe = std::env::current_exe()?;
     swap(&exe)?;
-    Command::new(&exe).args([ARGUMENT, &std::process::id().to_string()]).spawn().map(|_| ()).inspect_err(|_| {
+    let mut command = Command::new(&exe);
+    command.args([ARGUMENT, &std::process::id().to_string()]);
+    if is_portable() {
+        command.arg(PORTABLE);
+    }
+    command.spawn().map(|_| ()).inspect_err(|_| {
         let _ = back(&exe);
     })
 }

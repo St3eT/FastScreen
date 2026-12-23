@@ -23,8 +23,8 @@
 
 ## Getting started
 
-1. Download `FastScreen.exe` from the [latest release](https://github.com/St3eT/FastScreen/releases/latest) and put it where you want to keep it.
-2. Run it. The program is not signed, so Windows may show a warning: choose **More info**, then **Run anyway**.
+1. Download `FastScreen.exe` from the [latest release](https://github.com/St3eT/FastScreen/releases/latest).
+2. Run it. The program is not signed, so Windows may show a warning: choose **More info**, then **Run anyway**. It copies itself to `%LOCALAPPDATA%\Programs\FastScreen`, adds itself to the Start menu and runs from there, so you can delete the downloaded file.
 3. Press **PrtSc** or click the lightning icon near the clock.
 
 It is made for Windows 11 and Windows 10 version 2004 or newer. So far it has only been tested on Windows 11.
@@ -53,6 +53,12 @@ Files go to `Pictures\FastScreen` and `Videos\FastScreen` unless you choose othe
 ## Updates
 
 Once a day FastScreen asks GitHub for the latest release. It sends nothing about you or your computer. A newer version is downloaded, checked against the SHA-256 published by GitHub, and installed only after you confirm it. You can turn this off in Settings with **Download new versions automatically**; the program then never connects to the internet.
+
+## Removing it
+
+Uninstall FastScreen in Windows Settings under **Apps → Installed apps**. Your settings, screenshots and videos stay.
+
+To run it from another place, such as a USB drive, without installing, start it with `FastScreen.exe --portable`.
 
 ## Known limits
 

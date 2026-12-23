@@ -6,6 +6,7 @@ Every version has its own section here. Its text becomes the description of the 
 
 - Draw over a screenshot before saving or copying it: arrows, frames, text and coarse squares that hide what is under them. The tools are beside the selected area, with six colors and undo.
 - New versions are downloaded from GitHub in the background and installed when you agree. You can turn this off in Settings. Version 1.0.0 cannot do this yet, so download this one by hand.
+- The downloaded program installs itself: it copies itself to your `Programs` folder, adds a Start menu shortcut and an entry in Installed apps, and closes an older version that is running. The downloaded file can then be deleted. `--portable` runs it without installing.
 - Fixed: OK in Settings no longer overwrites the language, appearance or video options changed elsewhere while the window was open.
 
 ## 1.0.0

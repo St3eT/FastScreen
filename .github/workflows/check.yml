@@ -37,17 +37,29 @@ jobs:
           mkdir pictures
           set -o pipefail
           cargo test --locked --lib --features "${{ matrix.features }}" 2>&1 | tee test.log
-      - name: Try it on Linux
+      - name: Tools for Linux
         if: runner.os == 'Linux' && !cancelled()
+        timeout-minutes: 10
         run: |
           sudo apt-get update -qq
           sudo apt-get install -yqq xvfb xdotool openbox feh imagemagick qrencode xclip ffmpeg dbus-x11 pulseaudio pulseaudio-utils gdb gstreamer1.0-tools gstreamer1.0-plugins-good gstreamer1.0-plugins-bad gstreamer1.0-plugins-ugly gstreamer1.0-libav > /dev/null
+      - name: Build on Linux
+        if: runner.os == 'Linux' && !cancelled()
+        run: |
           cargo build --locked --config profile.dev.opt-level=2
+          cargo test --locked --test screen --no-run
+      - name: Pictures and video on Linux
+        if: runner.os == 'Linux' && !cancelled()
+        timeout-minutes: 4
+        run: |
           pulseaudio --start --exit-idle-time=-1
           pactl load-module module-null-sink sink_name=test > /dev/null
           set -o pipefail
           xvfb-run -a -s "-screen 0 1280x800x24" cargo test --locked --test screen -- --ignored --test-threads=1 2>&1 | tee -a test.log
-          xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session bash .github/try/linux.sh
+      - name: Try it on Linux
+        if: runner.os == 'Linux' && !cancelled()
+        timeout-minutes: 5
+        run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session bash .github/try/linux.sh
       - name: Pictures from Linux
         if: runner.os == 'Linux' && !cancelled()
         run: bash .github/try/show.sh pictures/try-{code,pinned,moved,closed}.png ~/Pictures/FastScreen/*.png ~/Videos/FastScreen/*.mp4

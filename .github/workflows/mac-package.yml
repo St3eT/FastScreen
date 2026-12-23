@@ -1,0 +1,21 @@
+# Adds the package for Mac to version 1.5.0, for which GitHub had no Mac.
+name: Mac package
+on:
+  push:
+    branches: [feat/mac-package]
+permissions:
+  contents: write
+jobs:
+  package:
+    runs-on: macos-15-intel
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: v1.5.0
+      - name: Build
+        run: bash .github/package.sh
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v1.5.0 dist/FastScreen-macos.zip

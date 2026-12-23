@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15]
+        os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 80
     env:
@@ -26,7 +26,9 @@ jobs:
         timeout-minutes: 45
         run: |
           mkdir pictures
-          which ffprobe || brew install -q ffmpeg
+          mkdir tools
+          swiftc -o tools/ffprobe .github/try/ffprobe.swift 2> swift.txt || echo "::notice title=${TAG}mac::ffprobe: $(grep error: swift.txt | head -8 | tr '\n' '|')"
+          echo "$PWD/tools" >> "$GITHUB_PATH"
           cargo build --locked --config profile.dev.opt-level=2
           cargo test --locked --test screen --no-run
       - name: Pictures and video on Mac

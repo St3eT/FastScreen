@@ -2,6 +2,7 @@
 
 pub mod audio;
 pub mod autostart;
+pub mod clip;
 pub mod clipboard;
 mod cursor;
 #[cfg_attr(feature = "software", allow(dead_code))]

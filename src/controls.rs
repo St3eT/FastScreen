@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::app::{Msg, post};
 use crate::geometry::{MonitorInfo, Rect, toolbar_position, video_size};
 use crate::i18n::{t, tf};
-use crate::platform::Result;
+use crate::platform::{Result, clip};
 use crate::platform::frame::Frame;
 use crate::recorder::{MAX_VIDEO, Watch};
 use crate::settings::{Quality, RecordOptions};
@@ -30,11 +30,11 @@ fn scaled(region: Option<(i32, i32)>) -> Option<(u32, u32)> {
 }
 
 pub fn options_height(ui: &Ui, region: Option<(i32, i32)>) -> f32 {
-    let rows = if scaled(region).is_some() { 7.0 } else { 6.0 };
+    let rows = 6.0 + f32::from(u8::from(clip::AVAILABLE)) + f32::from(u8::from(scaled(region).is_some()));
     ui.s(28.0) + rows * ui.s(ROW) + (rows - 1.0) * ui.s(GAP)
 }
 
-/// The six video options. `region` adds a note when the video will be scaled down.
+/// The video options. `region` adds a note when the video will be scaled down.
 pub fn options_panel(ui: &mut Ui, r: R, o: &mut RecordOptions, mics: &[(String, String)], region: Option<(i32, i32)>) -> bool {
     let before = o.clone();
     let (row, step) = (ui.s(ROW), ui.s(ROW) + ui.s(GAP));
@@ -78,9 +78,14 @@ pub fn options_panel(ui: &mut Ui, r: R, o: &mut RecordOptions, mics: &[(String, 
 
     ui.checkbox(line(4.0), t("video_sound"), &mut o.system_audio);
     ui.checkbox(line(5.0), t("video_cursor"), &mut o.cursor);
+    let mut last = 6.0;
+    if clip::AVAILABLE {
+        ui.checkbox(line(last), t("video_edit"), &mut o.edit);
+        last += 1.0;
+    }
     if let Some((w, h)) = scaled(region) {
         let text = tf("video_scaled", &[("w", &w.to_string()), ("h", &h.to_string())]);
-        ui.text(line(6.0), &text, Font::Text, Align::Left, ui.palette.muted);
+        ui.text(line(last), &text, Font::Text, Align::Left, ui.palette.muted);
     }
     *o != before
 }

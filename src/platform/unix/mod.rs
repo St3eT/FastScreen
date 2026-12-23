@@ -1,6 +1,7 @@
 //! What Linux and Mac have in common.
 
 pub mod autostart;
+pub mod clip;
 pub mod clipboard;
 pub mod common;
 pub mod frame;

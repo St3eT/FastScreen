@@ -9,10 +9,11 @@ use std::rc::Rc;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime};
 
+use crate::clip::Format;
 use crate::geometry::{MonitorInfo, Rect};
 use crate::i18n::{self, Lang, t, tf};
 use crate::log::log;
-use crate::naming::free_path;
+use crate::naming::{free_path, newest_video};
 use crate::overlay::drawing::{Shape, paint};
 use crate::platform::shell::{self, open_target, pick_folder, reveal};
 use crate::platform::{self, Event, Timer, autostart, clipboard, install, system};
@@ -26,7 +27,7 @@ use crate::ui::theme;
 use crate::ui::widgets::ButtonKind;
 use crate::ui::window::{Window, refresh_all};
 use crate::update::{self, Look, Shown, Update};
-use crate::{controls, dialog, hotkey, overlay};
+use crate::{controls, dialog, editor, hotkey, overlay};
 
 const FIRST_CHECK: u32 = if cfg!(debug_assertions) { 1000 } else { 20_000 };
 const HOUR: u32 = 3_600_000;
@@ -45,6 +46,8 @@ pub enum Msg {
     Record(Rect, usize),
     Options(RecordOptions),
     Recorder(RecorderEvent),
+    /// The editor saved a file, or why it could not.
+    Exported(Format, Result<PathBuf, String>),
     AskDiscard,
     Discard,
     AutostartAnswer(bool),
@@ -115,6 +118,7 @@ struct App {
     recorder: Option<Recorder>,
     controls: Option<controls::Controls>,
     settings_window: Option<(Window, Rc<RefCell<Draft>>)>,
+    editor: Option<Window>,
     question: Option<Window>,
     /// Separate, so another open question cannot hide it.
     discard_question: Option<Window>,
@@ -160,6 +164,7 @@ pub fn run(background: bool, news: Option<News>) -> platform::Result<()> {
         recorder: None,
         controls: None,
         settings_window: None,
+        editor: None,
         question: None,
         discard_question: None,
         notified: None,
@@ -258,6 +263,7 @@ impl App {
                 self.store();
             }
             Msg::Recorder(e) => self.recorder_event(e),
+            Msg::Exported(format, result) => self.exported(format, result),
             Msg::AskDiscard => self.ask_discard(),
             Msg::Discard => self.discard(),
             Msg::AutostartAnswer(yes) => {
@@ -473,6 +479,9 @@ impl App {
                 self.input(Input::RecorderDone);
                 let title = if clipboard::copy_file(&path).is_ok() { t("saved_video") } else { t("saved_video_only") };
                 self.notify(title, &path.to_string_lossy(), Some(path.clone()));
+                if self.settings.record.edit && platform::clip::AVAILABLE {
+                    self.edit_video(path);
+                }
             }
             RecorderEvent::Failed { saved, reason } => {
                 log(&format!("recording ended: {reason}"));
@@ -481,6 +490,47 @@ impl App {
                     Some(p) => self.notify(t("record_cut"), t("record_cut_text"), Some(p)),
                     None => self.notify(t("record_failed"), t("record_failed_text"), None),
                 }
+            }
+        }
+    }
+
+    /// Replaces a video opened earlier, unless it is just being saved.
+    fn edit_video(&mut self, path: PathBuf) {
+        if let Some(open) = self.editor.take().filter(|w| w.exists()) {
+            if editor::is_saving() {
+                open.to_front();
+                self.editor = Some(open);
+                return;
+            }
+            open.destroy();
+        }
+        self.editor = editor::open(path, system::active_monitor()).inspect_err(|e| log(&format!("editor: {e}"))).ok();
+    }
+
+    /// An unfinished file is deleted, the original stays.
+    fn close_editor(&mut self) {
+        if let Some(w) = self.editor.take().filter(|w| w.exists()) {
+            w.destroy();
+        }
+    }
+
+    fn exported(&mut self, format: Format, result: Result<PathBuf, String>) {
+        match result {
+            Ok(path) => {
+                self.close_editor();
+                let copied = clipboard::copy_file(&path).is_ok();
+                let title = match (format, copied) {
+                    (Format::Video, true) => "saved_video",
+                    (Format::Video, false) => "saved_video_only",
+                    (Format::Gif, true) => "saved_gif",
+                    (Format::Gif, false) => "saved_gif_only",
+                };
+                self.notify(t(title), &path.to_string_lossy(), Some(path.clone()));
+                shell::set_timer(Timer::Trim, 3000);
+            }
+            Err(e) => {
+                log(&format!("video not saved: {e}"));
+                self.notify(t("save_failed"), t("record_failed_text"), None);
             }
         }
     }
@@ -570,6 +620,10 @@ impl App {
             Command::Select => self.input(Input::TrayClick),
             Command::OpenImages => open_folder(&self.image_dir()),
             Command::OpenVideos => open_folder(&self.video_dir()),
+            Command::EditVideo => match newest_video(&self.video_dir()) {
+                Some(path) => self.edit_video(path),
+                None => self.notify("FastScreen", t("edit_nothing"), None),
+            },
             Command::Settings => self.open_settings(),
             Command::Language(l) => {
                 self.settings.language = l.map(|l| l.code().to_owned());
@@ -700,6 +754,7 @@ impl App {
     /// Stops and waits until the file is complete.
     fn finish_recording(&mut self) {
         self.controls = None;
+        self.close_editor();
         if let Some(r) = self.recorder.take() {
             r.stop_and_wait();
         }

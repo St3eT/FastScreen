@@ -36,11 +36,13 @@ pub struct RecordOptions {
     pub cursor: bool,
     /// Seconds, 0 or 3.
     pub countdown: u32,
+    /// Open the editor when the recording is finished.
+    pub edit: bool,
 }
 
 impl Default for RecordOptions {
     fn default() -> Self {
-        Self { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0 }
+        Self { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0, edit: false }
     }
 }
 
@@ -116,7 +118,7 @@ impl Settings {
         }
         apply!(
             language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, watermark, watermark_text, updates, first_run_done,
-            record.quality, record.fps, record.system_audio, record.microphone, record.cursor, record.countdown,
+            record.quality, record.fps, record.system_audio, record.microphone, record.cursor, record.countdown, record.edit,
         );
         s
     }
@@ -162,6 +164,7 @@ pub fn load(path: &Path) -> Settings {
             microphone: text(rec, "microphone"),
             cursor: flag(rec, "cursor", d.record.cursor),
             countdown: if int(rec, "countdown") == Some(3) { 3 } else { 0 },
+            edit: flag(rec, "edit", d.record.edit),
         },
         draw_color: int(&t, "draw_color").filter(|c| (0..6).contains(c)).unwrap_or(0) as usize,
         watermark: flag(&t, "watermark", false),
@@ -211,6 +214,7 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
     }
     rec.insert("cursor".into(), s.record.cursor.into());
     rec.insert("countdown".into(), i64::from(s.record.countdown).into());
+    rec.insert("edit".into(), s.record.edit.into());
     put("record", rec.into());
 
     if let Some(parent) = path.parent() {
@@ -250,7 +254,7 @@ mod tests {
         let s = load(&Temp::new("missing", None).file());
         assert_eq!(s.hotkey, Hotkey::default());
         assert_eq!((s.image_format, s.jpeg_quality, s.theme), (ImageFormat::Png, 90, ThemeChoice::System));
-        assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0 });
+        assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0, edit: false });
         assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done && s.updates && !s.watermark);
     }
 
@@ -302,7 +306,7 @@ mod tests {
             jpeg_quality: 42,
             image_dir: Some(r"C:\Moje složka".into()),
             video_dir: Some(r"D:\v".into()),
-            record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), cursor: false, countdown: 3 },
+            record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), cursor: false, countdown: 3, edit: true },
             draw_color: 4,
             watermark: true,
             watermark_text: "Pro: Žofie \"Ž\"".into(),

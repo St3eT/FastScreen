@@ -32,17 +32,17 @@ struct Converter {
     processor: ID3D11VideoProcessor,
 }
 
-fn pair(high: u32, low: u32) -> u64 {
+pub(super) fn pair(high: u32, low: u32) -> u64 {
     u64::from(high) << 32 | u64::from(low)
 }
 
-fn attributes(size: u32) -> Res<IMFAttributes> {
+pub(super) fn attributes(size: u32) -> Res<IMFAttributes> {
     let mut a = None;
     unsafe { MFCreateAttributes(&mut a, size)? };
     a.ok_or_else(|| "no attributes".into())
 }
 
-fn video_type(subtype: &GUID, c: &VideoConfig) -> Res<IMFMediaType> {
+pub(super) fn video_type(subtype: &GUID, c: &VideoConfig) -> Res<IMFMediaType> {
     unsafe {
         let t = MFCreateMediaType()?;
         t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -59,7 +59,7 @@ fn video_type(subtype: &GUID, c: &VideoConfig) -> Res<IMFMediaType> {
     }
 }
 
-fn audio_type(subtype: &GUID, bytes_per_second: u32) -> Res<IMFMediaType> {
+pub(super) fn audio_type(subtype: &GUID, bytes_per_second: u32) -> Res<IMFMediaType> {
     unsafe {
         let t = MFCreateMediaType()?;
         t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Audio)?;

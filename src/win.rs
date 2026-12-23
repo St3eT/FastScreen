@@ -3,7 +3,9 @@
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::*;
+use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Performance::*;
 use windows::Win32::System::SystemInformation::GetLocalTime;
@@ -85,4 +87,20 @@ pub fn settings_file() -> PathBuf {
 
 pub fn log_file() -> PathBuf {
     known_folder(&FOLDERID_LocalAppData).unwrap_or_default().join("Fastscreen").join("fastscreen.log")
+}
+
+/// Gives memory that is not needed while idle back to Windows.
+pub fn trim_memory() {
+    unsafe {
+        let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
+    }
+}
+
+/// Language of the Windows interface, such as `cs-CZ`.
+pub fn ui_locale() -> String {
+    unsafe {
+        let mut name = [0u16; 85];
+        let n = LCIDToLocaleName(u32::from(GetUserDefaultUILanguage()), Some(&mut name), 0);
+        String::from_utf16_lossy(&name[..(n - 1).max(0) as usize])
+    }
 }

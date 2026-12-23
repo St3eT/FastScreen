@@ -450,11 +450,11 @@ fn record(path: &str) -> Res<()> {
                 at = expect;
             }
             expect = at + raw.len() as i64 / 8;
-            for (i, b) in raw.chunks_exact(4).enumerate() {
+            for (i, b) in raw.as_chunks::<4>().0.iter().enumerate() {
                 let pos = (at - written) * 2 + i as i64;
                 if pos < 0 { continue }
                 if mix.len() <= pos as usize { mix.resize(pos as usize + 1, 0.0) }
-                mix[pos as usize] += f32::from_le_bytes(b.try_into().unwrap());
+                mix[pos as usize] += f32::from_le_bytes(*b);
             }
         }
         // Audio is written 200 ms late so every packet has arrived.
@@ -522,7 +522,7 @@ fn verify(path: &str, expect: i64) -> Res<()> {
                     } else {
                         audio_end = audio_end.max(end);
                         if block.is_empty() { block_start = ts }
-                        for c in data.chunks_exact(4) {
+                        for c in data.as_chunks::<4>().0 {
                             block.push(i16::from_le_bytes([c[0], c[1]]) as f32 / 32768.0);
                             if block.len() == 240 {
                                 // 1 kHz amplitude over 5 ms, so other sounds matter little.

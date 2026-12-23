@@ -85,6 +85,30 @@ pub struct Recorder {
     thread: Option<JoinHandle<()>>,
 }
 
+pub struct Watch(Arc<Session>);
+
+impl Watch {
+    pub fn is_paused(&self) -> bool {
+        self.0.timeline.lock().unwrap().is_paused()
+    }
+
+    pub fn elapsed(&self) -> Duration {
+        Duration::from_nanos(self.0.timeline.lock().unwrap().elapsed(now()) as u64 * 100)
+    }
+
+    pub fn toggle_pause(&self) {
+        self.set_paused(!self.is_paused());
+    }
+
+    /// Does nothing once the recording is ending.
+    fn set_paused(&self, paused: bool) {
+        if self.0.running() {
+            let mut line = self.0.timeline.lock().unwrap();
+            if paused { line.pause(now()) } else { line.resume(now()) }
+        }
+    }
+}
+
 impl Recorder {
     /// Returns once the first frame is captured and the file is open.
     pub fn start(request: RecordRequest, on_event: impl Fn(RecorderEvent) + Send + 'static) -> Result<Recorder, RecordError> {
@@ -102,19 +126,24 @@ impl Recorder {
     }
 
     pub fn pause(&self) {
-        self.session.timeline.lock().unwrap().pause(now());
+        self.watch().set_paused(true);
     }
 
     pub fn resume(&self) {
-        self.session.timeline.lock().unwrap().resume(now());
+        self.watch().set_paused(false);
     }
 
     pub fn is_paused(&self) -> bool {
-        self.session.timeline.lock().unwrap().is_paused()
+        self.watch().is_paused()
     }
 
     pub fn elapsed(&self) -> Duration {
-        Duration::from_nanos(self.session.timeline.lock().unwrap().elapsed(now()) as u64 * 100)
+        self.watch().elapsed()
+    }
+
+    /// Lets the control panel follow and pause the recording.
+    pub fn watch(&self) -> Watch {
+        Watch(self.session.clone())
     }
 
     /// Finishes in the background and ends with an event.

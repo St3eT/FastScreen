@@ -84,7 +84,7 @@ fn read(session: &Session, mixer: &Mutex<Mixer>, slot: usize, stream: &Stream, f
             let at = if info.flags.timestamp_error || info.timestamp == 0 { now() - frames * SECOND / RATE } else { info.timestamp as i64 };
             let position = session.timeline.lock().unwrap().media_time(at);
             if let Some(position) = position.filter(|_| !info.flags.silent) {
-                let samples: Vec<f32> = bytes.make_contiguous().chunks_exact(4).map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
+                let samples: Vec<f32> = bytes.make_contiguous().as_chunks::<4>().0.iter().map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]])).collect();
                 mixer.lock().unwrap().push(slot, position, &samples);
             }
         }

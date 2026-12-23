@@ -1,7 +1,7 @@
 //! Real recordings of the real screen. Run with:
 //! cargo test --test recording -- --ignored --test-threads=1
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::sleep;
 use std::time::Duration;
@@ -24,7 +24,7 @@ struct Clip {
     last: Vec<u8>,
 }
 
-fn read(path: &PathBuf) -> Clip {
+fn read(path: &Path) -> Clip {
     unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
         MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
@@ -32,7 +32,7 @@ fn read(path: &PathBuf) -> Clip {
         MFCreateAttributes(&mut attrs, 1).unwrap();
         let attrs = attrs.unwrap();
         attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1).unwrap();
-        let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path.as_path()), &attrs).unwrap();
+        let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path), &attrs).unwrap();
         let (v, a) = (MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32);
         let has_audio = reader.GetNativeMediaType(a, 0).is_ok();
         let t = MFCreateMediaType().unwrap();
@@ -190,8 +190,8 @@ fn video_matches_the_screen() {
             let old = SelectObject(mem, bmp.into());
             BitBlt(mem, 0, 0, w, h, Some(dc), m.x + 300, m.y + 200, SRCCOPY).unwrap();
             SelectObject(mem, old);
-            let mut info = BITMAPINFO::default();
-            info.bmiHeader = BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
+            let header = BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
+            let mut info = BITMAPINFO { bmiHeader: header, ..Default::default() };
             GetDIBits(mem, bmp, 0, h as u32, Some(screen.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
             let _ = DeleteObject(bmp.into());
             let _ = DeleteDC(mem);

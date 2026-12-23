@@ -15,7 +15,8 @@ use crate::screenshot::Frozen;
 use crate::settings::RecordOptions;
 use crate::state;
 use crate::ui::canvas::{Align, Bitmap, Canvas, Font, R, measure};
-use crate::ui::widgets::{ButtonKind, MOD_CONTROL, Pointer, TEXT, Ui, VK_BACK, VK_ESCAPE, VK_RETURN, icons};
+use crate::ui::icons::Icon;
+use crate::ui::widgets::{ButtonKind, MOD_CONTROL, Pointer, TEXT, Ui, VK_BACK, VK_ESCAPE, VK_RETURN};
 use crate::ui::window::{Kind, View, Window};
 use drawing::{COLORS, Drawing, Tool, draw};
 use model::{Hit, Model};
@@ -196,7 +197,7 @@ impl Overlay {
             swatch(ui, c, slot(4), COLORS[self.color], false);
         }
         let undo = if self.drawing.is_empty() { ButtonKind::Disabled } else { ButtonKind::Flat };
-        if ui.icon_button(slot(5), Some((icons::UNDO, p.text)), "", undo) {
+        if ui.icon_button(slot(5), Some((Icon::Undo, p.text)), "", undo) {
             self.drawing.undo();
         }
 
@@ -258,26 +259,26 @@ impl Overlay {
             r
         };
         let place = self.on_desktop(sel);
-        if ui.icon_button(slot(0), Some((icons::SAVE, p.text)), labels[0], ButtonKind::Flat) {
+        if ui.icon_button(slot(0), Some((Icon::Save, p.text)), labels[0], ButtonKind::Flat) {
             self.save(sel);
         }
-        if ui.icon_button(slot(1), Some((icons::COPY, p.text)), labels[1], ButtonKind::Flat) {
+        if ui.icon_button(slot(1), Some((Icon::Copy, p.text)), labels[1], ButtonKind::Flat) {
             self.copy(sel);
         }
         let record = slot(2);
         let kind = if allowed.is_ok() { ButtonKind::Flat } else { ButtonKind::Disabled };
-        if ui.icon_button(record, Some((icons::RECORD, p.danger)), labels[2], kind)
+        if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[2], kind)
             && let Ok(m) = &allowed
         {
             post(Msg::Record(place, *m));
         }
-        if ui.icon_button(slot(3), Some((icons::SETTINGS, p.text)), "", ButtonKind::Flat) {
+        if ui.icon_button(slot(3), Some((Icon::Settings, p.text)), "", ButtonKind::Flat) {
             self.show_options = !self.show_options;
             if self.show_options {
                 self.microphones = microphones();
             }
         }
-        if ui.icon_button(slot(4), Some((icons::CLOSE, p.text)), "", ButtonKind::Flat) {
+        if ui.icon_button(slot(4), Some((Icon::Close, p.text)), "", ButtonKind::Flat) {
             post(Msg::Input(state::Input::Cancel));
         }
 

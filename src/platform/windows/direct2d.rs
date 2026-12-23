@@ -40,7 +40,6 @@ fn format(font: Font, size: f32, align: Align, wrap: bool) -> Result<IDWriteText
         let (family, weight) = match font {
             Font::Text => (w!("Segoe UI"), DWRITE_FONT_WEIGHT_NORMAL),
             Font::Bold => (w!("Segoe UI"), DWRITE_FONT_WEIGHT_SEMI_BOLD),
-            Font::Icon => (w!("Segoe MDL2 Assets"), DWRITE_FONT_WEIGHT_NORMAL),
         };
         let f = factory.CreateTextFormat(family, None, weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, w!(""))?;
         f.SetTextAlignment(match align {
@@ -97,9 +96,26 @@ fn factory() -> Result<ID2D1Factory> {
     FACTORY.with(|f| (**f).clone())
 }
 
+fn geometry(points: &[(f32, f32)], closed: bool) -> Result<ID2D1PathGeometry> {
+    let point = |p: &(f32, f32)| Vector2 { X: p.0, Y: p.1 };
+    unsafe {
+        let shape = factory()?.CreatePathGeometry()?;
+        let sink = shape.Open()?;
+        sink.BeginFigure(point(&points[0]), D2D1_FIGURE_BEGIN_FILLED);
+        sink.AddLines(&points[1..].iter().map(point).collect::<Vec<_>>());
+        sink.EndFigure(if closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
+        sink.Close()?;
+        Ok(shape)
+    }
+}
+
 fn properties() -> D2D1_RENDER_TARGET_PROPERTIES {
     let pixel = D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE };
     D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: pixel, dpiX: 96.0, dpiY: 96.0, ..Default::default() }
+}
+
+pub(super) fn for_window(hwnd: HWND, width: u32, height: u32) -> Result<Canvas> {
+    Canvas::new(hwnd, width, height)
 }
 
 /// Loads the graphics driver.
@@ -149,7 +165,7 @@ pub fn paint_over(width: u32, height: u32, bgra: &mut [u8], draw: impl FnOnce(&C
 }
 
 impl Canvas {
-    pub(super) fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self> {
+    fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self> {
         let window = D2D1_HWND_RENDER_TARGET_PROPERTIES {
             hwnd,
             pixelSize: D2D_SIZE_U { width, height },
@@ -220,16 +236,25 @@ impl Canvas {
     }
 
     pub fn polygon(&self, points: &[(f32, f32)], rgb: u32) {
-        let point = |p: &(f32, f32)| Vector2 { X: p.0, Y: p.1 };
+        if let Ok(shape) = geometry(points, true) {
+            unsafe { self.target.FillGeometry(&shape, self.paint(rgb, 1.0), None) }
+        }
+    }
+
+    /// A line through the points with round ends and corners.
+    pub fn line(&self, points: &[(f32, f32)], closed: bool, width: f32, rgb: u32) {
+        let round = D2D1_STROKE_STYLE_PROPERTIES {
+            startCap: D2D1_CAP_STYLE_ROUND,
+            endCap: D2D1_CAP_STYLE_ROUND,
+            dashCap: D2D1_CAP_STYLE_ROUND,
+            lineJoin: D2D1_LINE_JOIN_ROUND,
+            miterLimit: 1.0,
+            ..Default::default()
+        };
         let go = || -> Result<()> {
             unsafe {
-                let shape = factory()?.CreatePathGeometry()?;
-                let sink = shape.Open()?;
-                sink.BeginFigure(point(&points[0]), D2D1_FIGURE_BEGIN_FILLED);
-                sink.AddLines(&points[1..].iter().map(point).collect::<Vec<_>>());
-                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
-                sink.Close()?;
-                self.target.FillGeometry(&shape, self.paint(rgb, 1.0), None);
+                let style = factory()?.CreateStrokeStyle(&round, None)?;
+                self.target.DrawGeometry(&geometry(points, closed)?, self.paint(rgb, 1.0), width, &style);
             }
             Ok(())
         };
@@ -253,10 +278,6 @@ impl Canvas {
         unsafe {
             self.target.DrawText(&wide, &f, &d2d(r), self.paint(rgb, 1.0), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
         }
-    }
-
-    pub fn icon(&self, r: R, glyph: char, size: f32, rgb: u32) {
-        self.text(r, glyph.encode_utf8(&mut [0; 4]), Font::Icon, size, Align::Center, rgb);
     }
 
     /// Uploads top-down BGRA pixels.

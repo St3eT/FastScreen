@@ -11,7 +11,8 @@ use crate::recorder::{MAX_VIDEO, Watch};
 use crate::settings::{Quality, RecordOptions};
 use crate::state;
 use crate::ui::canvas::{Align, Font, R, measure};
-use crate::ui::widgets::{ButtonKind, ROW, TEXT, Ui, VK_ESCAPE, icons};
+use crate::ui::icons::Icon;
+use crate::ui::widgets::{ButtonKind, ROW, TEXT, Ui, VK_ESCAPE};
 use crate::ui::window::{Kind, View, Window};
 
 pub fn format_time(t: Duration) -> String {
@@ -102,9 +103,9 @@ struct Panel {
     watch: Watch,
 }
 
-fn panel_buttons(paused: bool) -> [(char, &'static str); 3] {
-    let first = if paused { (icons::PLAY, t("rec_resume")) } else { (icons::PAUSE, t("rec_pause")) };
-    [first, (icons::STOP, t("rec_stop")), (icons::DELETE, t("rec_discard"))]
+fn panel_buttons(paused: bool) -> [(Icon, &'static str); 3] {
+    let first = if paused { (Icon::Play, t("rec_resume")) } else { (Icon::Pause, t("rec_pause")) };
+    [first, (Icon::Stop, t("rec_stop")), (Icon::Delete, t("rec_discard"))]
 }
 
 /// Widths of the time and the buttons. The first button fits both of its texts.

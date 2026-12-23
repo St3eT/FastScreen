@@ -5,6 +5,7 @@ Every version has its own section here. Its text becomes the description of the 
 ## 1.1.1
 
 - The tray menu has a new item, Uninstall…, which removes the program after you confirm it. Settings, screenshots and videos stay.
+- The buttons have new icons, drawn by the program itself.
 
 ## 1.1.0
 

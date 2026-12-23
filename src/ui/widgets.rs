@@ -2,6 +2,7 @@
 //! a canvas, and once per repaint, with one.
 
 use super::canvas::{Align, Canvas, Font, R, measure};
+use super::icons::{self, Icon};
 use super::theme::Palette;
 use crate::hotkey::{is_usable, label_of};
 use crate::i18n::t;
@@ -27,21 +28,6 @@ pub const TEXT: f32 = 13.0;
 pub const ROW: f32 = 30.0;
 pub const POPUP_GAP: f32 = 2.0;
 const RADIUS: f32 = 4.0;
-
-pub mod icons {
-    pub const SAVE: char = '\u{E74E}';
-    pub const COPY: char = '\u{E8C8}';
-    pub const SETTINGS: char = '\u{E713}';
-    pub const CLOSE: char = '\u{E711}';
-    pub const PAUSE: char = '\u{E769}';
-    pub const PLAY: char = '\u{E768}';
-    pub const STOP: char = '\u{E71A}';
-    pub const DELETE: char = '\u{E74D}';
-    pub const DOWN: char = '\u{E70D}';
-    pub const CHECK: char = '\u{E73E}';
-    pub const UNDO: char = '\u{E7A7}';
-    pub const RECORD: char = '\u{E7C8}';
-}
 
 #[derive(Clone, Copy, Debug)]
 pub struct Key {
@@ -295,7 +281,7 @@ impl<'a> Ui<'a> {
         text + gap + if icon { self.s(16.0) } else { 0.0 } + self.s(20.0)
     }
 
-    pub fn icon_button(&mut self, r: R, icon: Option<(char, u32)>, label: &str, kind: ButtonKind) -> bool {
+    pub fn icon_button(&mut self, r: R, icon: Option<(Icon, u32)>, label: &str, kind: ButtonKind) -> bool {
         let id = self.id();
         let disabled = kind == ButtonKind::Disabled;
         let (hover, clicked, focused) = if disabled { (false, false, false) } else { self.control(id, r) };
@@ -318,11 +304,11 @@ impl<'a> Ui<'a> {
                 c.stroke_round(r, self.s(RADIUS), self.s(1.0), p.border);
             }
             match icon {
-                Some((glyph, tint)) => {
+                Some((icon, tint)) => {
                     let tint = if disabled { p.muted } else { tint };
                     let content = self.button_width(true, label) - self.s(20.0);
                     let x = r.x + (r.w - content) / 2.0;
-                    c.icon(R { x, w: self.s(16.0), ..r }, glyph, self.s(15.0), tint);
+                    icons::draw(c, icon, R { x, w: self.s(16.0), ..r }, self.s(16.0), tint);
                     let x = x + self.s(24.0);
                     c.text(R { x, w: (r.right() - x).max(0.0), ..r }, label, Font::Text, self.s(TEXT), Align::Left, text);
                 }
@@ -347,7 +333,7 @@ impl<'a> Ui<'a> {
             let p = self.palette;
             if *on {
                 c.fill_round(square, self.s(RADIUS), p.accent);
-                c.icon(square, icons::CHECK, self.s(12.0), p.on_accent);
+                icons::draw(c, Icon::Check, square, self.s(12.0), p.on_accent);
             } else {
                 c.fill_round(square, self.s(RADIUS), if hover { p.hover } else { p.surface });
                 c.stroke_round(square, self.s(RADIUS), self.s(1.0), p.muted);
@@ -387,7 +373,7 @@ impl<'a> Ui<'a> {
         if let Some(p) = self.state.popup.as_ref().filter(|p| p.id == id) {
             self.list = Some((p.rect, items.to_vec(), *chosen));
         }
-        self.field(r, items.get(*chosen).map_or("", String::as_str), hover, focused, Some(icons::DOWN));
+        self.field(r, items.get(*chosen).map_or("", String::as_str), hover, focused, Some(Icon::Down));
         *chosen != before
     }
 
@@ -396,7 +382,7 @@ impl<'a> Ui<'a> {
         self.field(r, text, false, false, None);
     }
 
-    fn field(&self, r: R, text: &str, hover: bool, focused: bool, icon: Option<char>) {
+    fn field(&self, r: R, text: &str, hover: bool, focused: bool, icon: Option<Icon>) {
         if let Some(c) = self.canvas {
             let p = self.palette;
             c.fill_round(r, self.s(RADIUS), if hover { p.hover } else { p.surface });
@@ -404,7 +390,7 @@ impl<'a> Ui<'a> {
             let side = if icon.is_some() { self.s(26.0) } else { self.s(8.0) };
             c.text(R { x: r.x + self.s(10.0), w: r.w - self.s(10.0) - side, ..r }, text, Font::Text, self.s(TEXT), Align::Left, p.text);
             if let Some(icon) = icon {
-                c.icon(R { x: r.right() - side, w: side, ..r }, icon, self.s(10.0), p.muted);
+                icons::draw(c, icon, R { x: r.right() - side, w: side, ..r }, self.s(10.0), p.muted);
             }
         }
         if focused {

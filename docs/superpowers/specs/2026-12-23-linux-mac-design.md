@@ -75,7 +75,9 @@ Verze pro Windows se nesmí zhoršit: zůstane jeden malý `.exe` bez dalších 
 | 5. Mac: screenshot a kreslení | zkušební verze | jen sestavení a testy na GitHubu |
 | 6. Mac: video a zvuk | zkušební verze | jen sestavení a testy na GitHubu |
 
-**Krok 1 je hotový.** Mimo `src/platform/windows` už program Windows nezmiňuje. `src/platform/unsupported.rs` je prázdná náhrada, díky které jde hranici kdykoli ověřit: `cargo clippy --lib --bins --target x86_64-unknown-linux-gnu -- -D warnings`. Nový systém nabídne stejné moduly a funkce jako ona.
+**Krok 1 je hotový.** Mimo `src/platform/windows` už program Windows nezmiňuje. `src/platform/unsupported.rs` je prázdná náhrada, díky které jde hranici kdykoli ověřit: `cargo clippy --lib --bins --tests --target x86_64-unknown-linux-gnu -- -D warnings` (pro Mac `aarch64-apple-darwin`). Nový systém nabídne stejné moduly a funkce jako ona.
+
+**Krok 2 je hotový na Windows.** `src/render.rs` kreslí bez systému, `src/ui/icons.rs` jsou vlastní ikonky pro všechny systémy. Windows dál kreslí přes Direct2D. `cargo test --lib --features software` a `cargo run --features software` spustí na Windows testy i celý program s novým vykreslováním. Pro Linux a Mac je zatím ověřený jen překlad; porovnání obrázků tam čeká na spuštění na GitHubu. Písmo se bere ze systému, emoji jsou na rozdíl od Direct2D barevné.
 
 Každý krok jde vydat samostatně. **Linux jde první, protože ho můžeme opravdu vyzkoušet.** U Macu je i s testy pravděpodobné, že první verze nebude u někoho fungovat a opravy půjdou podle hlášení.
 

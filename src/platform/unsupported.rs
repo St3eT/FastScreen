@@ -42,73 +42,7 @@ pub mod autostart {
 }
 
 pub mod canvas {
-    use super::{Result, unsupported};
-    use crate::ui::canvas::{Align, Font, R};
-
-    /// Never exists.
-    pub enum Bitmap {}
-    /// Never exists.
-    pub enum Canvas {}
-
-    pub fn measure(_text: &str, _: Font, _size: f32, _width: Option<f32>) -> (f32, f32) {
-        (0.0, 0.0)
-    }
-
-    pub fn warm_up() {}
-
-    pub fn paint_over(_width: u32, _height: u32, _bgra: &mut [u8], _draw: impl FnOnce(&Canvas)) -> Result<()> {
-        Err(unsupported())
-    }
-
-    impl Canvas {
-        pub fn fill(&self, _: R, _rgb: u32, _alpha: f32) {
-            match *self {}
-        }
-
-        pub fn fill_round(&self, _: R, _radius: f32, _rgb: u32) {
-            match *self {}
-        }
-
-        pub fn stroke_round(&self, _: R, _radius: f32, _width: f32, _rgb: u32) {
-            match *self {}
-        }
-
-        pub fn shift(&self, _x: f32, _y: f32) {
-            match *self {}
-        }
-
-        pub fn clip(&self, _: R) {
-            match *self {}
-        }
-
-        pub fn unclip(&self) {
-            match *self {}
-        }
-
-        pub fn polygon(&self, _points: &[(f32, f32)], _rgb: u32) {
-            match *self {}
-        }
-
-        pub fn text(&self, _: R, _text: &str, _: Font, _size: f32, _: Align, _rgb: u32) {
-            match *self {}
-        }
-
-        pub fn paragraph(&self, _: R, _text: &str, _size: f32, _rgb: u32) {
-            match *self {}
-        }
-
-        pub fn icon(&self, _: R, _glyph: char, _size: f32, _rgb: u32) {
-            match *self {}
-        }
-
-        pub fn bitmap(&self, _width: u32, _height: u32, _bgra: &[u8]) -> Result<Bitmap> {
-            match *self {}
-        }
-
-        pub fn image(&self, _: &Bitmap, _: R) {
-            match *self {}
-        }
-    }
+    pub use crate::render::{Bitmap, Canvas, measure, paint_over, warm_up};
 }
 
 pub mod clipboard {

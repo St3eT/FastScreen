@@ -44,5 +44,4 @@ pub enum Align {
 pub enum Font {
     Text,
     Bold,
-    Icon,
 }

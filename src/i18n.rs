@@ -70,6 +70,12 @@ pub fn tf(key: &'static str, args: &[(&str, &str)]) -> String {
     fill(t(key), args)
 }
 
+/// Every text in every language.
+#[cfg(all(test, windows, feature = "software"))]
+pub fn all_texts() -> impl Iterator<Item = &'static str> {
+    Lang::ALL.into_iter().flat_map(|l| l.texts().values().map(String::as_str))
+}
+
 fn translate(lang: Lang, key: &'static str) -> &'static str {
     lang.texts().get(key).or_else(|| Lang::En.texts().get(key)).map_or(key, String::as_str)
 }

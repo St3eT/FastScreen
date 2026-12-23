@@ -14,7 +14,17 @@ jpeg-encoder = "0.6"
 png = "0.18"
 toml = "1"
 
+[features]
+# Development only: Windows draws like the other systems, to compare the two.
+software = ["dep:cosmic-text", "dep:tiny-skia"]
+
+[target.'cfg(not(windows))'.dependencies]
+cosmic-text = "0.19"
+tiny-skia = "0.12"
+
 [target.'cfg(windows)'.dependencies]
+cosmic-text = { version = "0.19", optional = true }
+tiny-skia = { version = "0.12", optional = true }
 wasapi = "0.28"
 windows-capture = "2.0.1"
 windows-numerics = "0.3"

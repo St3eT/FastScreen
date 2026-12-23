@@ -11,7 +11,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use super::canvas::Canvas;
+use super::canvas::{Canvas, for_window};
 use super::cursor;
 use crate::geometry::Rect;
 use crate::ui::canvas::R;
@@ -208,7 +208,7 @@ impl Host {
         let mut slot = self.canvas.borrow_mut();
         if slot.is_none() {
             let (w, h) = client(hwnd);
-            *slot = Canvas::new(hwnd, w, h).ok();
+            *slot = for_window(hwnd, w, h).ok();
         }
         if let Some(c) = &*slot {
             c.begin();

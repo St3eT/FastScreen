@@ -11,6 +11,8 @@ pub mod naming;
 pub mod overlay;
 pub mod platform;
 pub mod recorder;
+#[cfg(any(not(windows), feature = "software"))]
+pub mod render;
 pub mod screenshot;
 pub mod settings;
 pub mod settings_window;

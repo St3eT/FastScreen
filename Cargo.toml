@@ -1,6 +1,6 @@
 [package]
 name = "fastscreen"
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 description = "Region screenshots and screen recording for Windows"
 publish = false
@@ -20,6 +20,7 @@ windows-numerics = "0.3"
 [dependencies.windows]
 version = "0.62.2"
 features = [
+    "Data_Json",
     "Win32_Foundation",
     "Win32_Globalization",
     "Win32_Graphics_Direct2D",
@@ -31,7 +32,9 @@ features = [
     "Win32_Graphics_Gdi",
     "Win32_Graphics_Imaging",
     "Win32_Media_MediaFoundation",
+    "Win32_Networking_WinHttp",
     "Win32_Security",
+    "Win32_Security_Cryptography",
     "Win32_System_Com",
     "Win32_System_Com_StructuredStorage",
     "Win32_System_DataExchange",

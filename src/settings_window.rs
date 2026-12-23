@@ -86,6 +86,7 @@ impl SettingsView {
     fn general(&mut self, ui: &mut Ui, rows: &mut Rows) {
         let mut d = self.draft.borrow_mut();
         ui.checkbox(rows.whole(), t("menu_autostart"), &mut d.autostart);
+        ui.checkbox(rows.whole(), t("updates_on"), &mut d.settings.updates);
 
         let mut names = vec![t("by_windows").to_owned()];
         names.extend(Lang::ALL.map(|l| l.native_name().to_owned()));

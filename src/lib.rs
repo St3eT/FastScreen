@@ -18,4 +18,5 @@ pub mod state;
 pub mod timeline;
 pub mod tray;
 pub mod ui;
+pub mod update;
 pub mod win;

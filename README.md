@@ -10,11 +10,13 @@
 ## What it does
 
 - **Screenshots:** press PrtSc, drag an area, then save it as PNG or JPEG, or copy it.
+- **Drawing:** put arrows, frames and text over a screenshot, or hide a part of it behind coarse squares.
 - **Video of the same area:** MP4 at 30 or 60 frames per second, as a small file or in high quality.
 - **Sound:** computer sound, a microphone, or both.
 - **Control while recording:** pause, stop or discard. The frame and the panel never appear in the video.
 - **Ready to paste:** a finished video is on the clipboard as a file.
-- **Out of the way:** one small `.exe` near the clock that can start with Windows. It never connects to the internet.
+- **Out of the way:** one small `.exe` near the clock that can start with Windows. It only goes online to look for a new version.
+- **Updates itself:** a new version is downloaded in the background and installed when you agree.
 - **Light and dark** appearance, and six languages: Czech, Slovak, English, German, Polish and Spanish.
 
 ![Recording an area](docs/images/record.png)
@@ -37,7 +39,8 @@ If another program already uses PrtSc, FastScreen offers a different shortcut.
 | Ctrl+S | Save the screenshot |
 | Ctrl+C or Enter | Copy the screenshot |
 | R | Record the area |
-| Esc or right click | Cancel |
+| Ctrl+Z | Undo the last drawing |
+| Esc or right click | Finish typing, put the tool away, then cancel |
 
 A left click on the tray icon opens the selection. A right click opens the menu.
 
@@ -46,6 +49,10 @@ A left click on the tray icon opens the selection. A right click opens the menu.
 ![Settings in the dark and light appearance](docs/images/settings.png)
 
 Files go to `Pictures\FastScreen` and `Videos\FastScreen` unless you choose other folders.
+
+## Updates
+
+Once a day FastScreen asks GitHub for the latest release. It sends nothing about you or your computer. A newer version is downloaded, checked against the SHA-256 published by GitHub, and installed only after you confirm it. You can turn this off in Settings with **Download new versions automatically**; the program then never connects to the internet.
 
 ## Known limits
 

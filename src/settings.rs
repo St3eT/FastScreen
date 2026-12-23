@@ -71,6 +71,8 @@ pub struct Settings {
     pub record: RecordOptions,
     /// Which of the drawing colours was used last.
     pub draw_color: usize,
+    /// Look for new versions on GitHub and download them.
+    pub updates: bool,
     pub first_run_done: bool,
 }
 
@@ -86,6 +88,7 @@ impl Default for Settings {
             video_dir: None,
             record: RecordOptions::default(),
             draw_color: 0,
+            updates: true,
             first_run_done: false,
         }
     }
@@ -103,7 +106,7 @@ impl Settings {
             };
         }
         apply!(
-            language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, first_run_done,
+            language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, updates, first_run_done,
             record.quality, record.fps, record.system_audio, record.microphone, record.cursor, record.countdown,
         );
         s
@@ -152,6 +155,7 @@ pub fn load(path: &Path) -> Settings {
             countdown: if int(rec, "countdown") == Some(3) { 3 } else { 0 },
         },
         draw_color: int(&t, "draw_color").filter(|c| (0..6).contains(c)).unwrap_or(0) as usize,
+        updates: flag(&t, "updates", d.updates),
         first_run_done: flag(&t, "first_run_done", false),
     }
 }
@@ -178,6 +182,7 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
         put("video_dir", dir(p));
     }
     put("draw_color", (s.draw_color as i64).into());
+    put("updates", s.updates.into());
     put("first_run_done", s.first_run_done.into());
 
     let mut rec = Table::new();
@@ -229,7 +234,7 @@ mod tests {
         assert_eq!(s.hotkey, Hotkey { modifiers: 0, vk: 0x2C });
         assert_eq!((s.image_format, s.jpeg_quality, s.theme), (ImageFormat::Png, 90, ThemeChoice::System));
         assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0 });
-        assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done);
+        assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done && s.updates);
     }
 
     #[test]
@@ -281,6 +286,7 @@ mod tests {
             video_dir: Some(r"D:\v".into()),
             record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), cursor: false, countdown: 3 },
             draw_color: 4,
+            updates: false,
             first_run_done: true,
         };
         let nested = t.0.join("new").join("settings.toml");

@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicIsize, Ordering};
+use std::time::{Duration, SystemTime};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
@@ -33,6 +34,7 @@ use crate::ui::canvas::Canvas;
 use crate::ui::theme;
 use crate::ui::widgets::ButtonKind;
 use crate::ui::window::{Window, refresh_all};
+use crate::update::{self, Update};
 use crate::win::{self, MonitorInfo};
 use crate::{autostart, clipboard, controls, dialog, hotkey, overlay};
 
@@ -42,6 +44,11 @@ pub const WM_SECOND: u32 = WM_APP + 2;
 const WM_QUEUE: u32 = WM_APP + 3;
 /// Timer that frees memory a moment after the work is done.
 const TRIM: usize = 1;
+/// Timer that looks for a new version.
+const UPDATE: usize = 2;
+const FIRST_CHECK: u32 = if cfg!(debug_assertions) { 1000 } else { 20_000 };
+const HOUR: u32 = 3_600_000;
+const DAY: Duration = Duration::from_secs(24 * 3600);
 /// Offered when PrtSc is taken: Ctrl+Shift+S.
 const SPARE_HOTKEY: Hotkey = Hotkey { modifiers: 6, vk: 0x53 };
 
@@ -66,6 +73,10 @@ pub enum Msg {
     SettingsAccepted,
     SettingsClosed,
     NotificationClicked,
+    /// Time to look for a new version.
+    CheckUpdate,
+    UpdateChecked(std::io::Result<Option<Update>>),
+    InstallUpdate,
 }
 
 static QUEUE: Mutex<VecDeque<Msg>> = Mutex::new(VecDeque::new());
@@ -126,9 +137,17 @@ struct App {
     discard_question: Option<Window>,
     /// Shown in Explorer when the last notification is clicked.
     notified: Option<PathBuf>,
+    update: Option<Update>,
+    /// Version the user was already told about.
+    announced: Option<String>,
+    /// The last notification was about an update.
+    notified_update: bool,
+    checking: bool,
+    /// Last successful look for a new version.
+    checked: Option<SystemTime>,
 }
 
-pub fn run(background: bool) -> Result<()> {
+pub fn run(background: bool, updated: bool) -> Result<()> {
     let settings = settings::load(&win::settings_file());
     apply_language(&settings);
     theme::set(settings.theme);
@@ -159,10 +178,19 @@ pub fn run(background: bool) -> Result<()> {
             question: None,
             discard_question: None,
             notified: None,
+            update: None,
+            announced: None,
+            notified_update: false,
+            checking: false,
+            checked: None,
         };
         // The first drawing loads the graphics driver, which would delay the first selection.
         drop(Canvas::new(window, 1, 1));
         app.begin(background);
+        if updated {
+            app.notify("FastScreen", &tf("updated", &[("version", env!("CARGO_PKG_VERSION"))]), None);
+        }
+        SetTimer(Some(window), UPDATE, FIRST_CHECK, None);
         SetTimer(Some(window), TRIM, 3000, None);
         APP.with(|a| *a.borrow_mut() = Some(app));
         let mut msg = MSG::default();
@@ -226,6 +254,7 @@ impl App {
     fn notify(&mut self, title: &str, body: &str, open: Option<PathBuf>) {
         tray::notify(self.window, title, body);
         self.notified = open;
+        self.notified_update = false;
     }
 
     fn image_dir(&self) -> PathBuf {
@@ -281,8 +310,13 @@ impl App {
             Msg::NotificationClicked => {
                 if let Some(p) = self.notified.take() {
                     reveal(&p);
+                } else if self.notified_update {
+                    self.offer_update();
                 }
             }
+            Msg::CheckUpdate => self.check_update(),
+            Msg::UpdateChecked(result) => self.update_checked(result),
+            Msg::InstallUpdate => self.install_update(),
         }
     }
 
@@ -324,6 +358,7 @@ impl App {
                 w.destroy();
             }
             tray::show(self.window, false);
+            self.announce_update();
             unsafe { SetTimer(Some(self.window), TRIM, 3000, None) };
         }
     }
@@ -563,9 +598,81 @@ impl App {
                     log(&format!("autostart: {e}"));
                 }
             }
+            Command::Update => self.offer_update(),
             Command::Quit => {
                 self.finish_recording();
                 unsafe { PostQuitMessage(0) };
+            }
+        }
+    }
+
+    /// Downloads a newer version in the background, once a day.
+    fn check_update(&mut self) {
+        // A clock set back must not stop the checks.
+        let recent = self.checked.and_then(|t| t.elapsed().ok()).is_some_and(|e| e < DAY);
+        if self.checking || recent || !self.settings.updates {
+            return;
+        }
+        self.checking = true;
+        std::thread::spawn(|| post(Msg::UpdateChecked(update::check())));
+    }
+
+    fn update_checked(&mut self, result: std::io::Result<Option<Update>>) {
+        self.checking = false;
+        match result {
+            Ok(found) => {
+                self.checked = Some(SystemTime::now());
+                self.update = found.filter(|_| self.settings.updates);
+                self.announce_update();
+            }
+            // Often just no connection, tried again in an hour.
+            Err(e) => log(&format!("update: {e}")),
+        }
+        unsafe { SetTimer(Some(self.window), TRIM, 3000, None) };
+    }
+
+    /// Tells about each version once, never during a selection or a recording.
+    fn announce_update(&mut self) {
+        let Some(version) = self.update.as_ref().map(|u| u.version.clone()) else { return };
+        if self.state == State::Idle && self.announced.as_ref() != Some(&version) {
+            self.notify(&tf("update_title", &[("version", &version)]), t("update_click"), None);
+            self.notified_update = true;
+            self.announced = Some(version);
+        }
+    }
+
+    fn offer_update(&mut self) {
+        let Some(u) = &self.update else { return };
+        let title = tf("update_title", &[("version", &u.version)]);
+        let news = (t("update_news").to_owned(), ButtonKind::Normal);
+        let later = (t("update_later").to_owned(), ButtonKind::Normal);
+        if u.stored {
+            let buttons = vec![(t("update_now").into(), ButtonKind::Primary), news, later];
+            let q = dialog::Question { title, text: t("update_text").into(), hotkey: None, buttons };
+            self.ask(q, |button, _| match button {
+                0 => post(Msg::InstallUpdate),
+                1 => open_page(),
+                _ => {}
+            });
+        } else {
+            let buttons = vec![(t("update_page").into(), ButtonKind::Primary), later];
+            let q = dialog::Question { title, text: t("update_manual").into(), hotkey: None, buttons };
+            self.ask(q, |button, _| {
+                if button == 0 {
+                    open_page();
+                }
+            });
+        }
+    }
+
+    fn install_update(&mut self) {
+        // A video being recorded is finished first.
+        self.finish_recording();
+        match update::install() {
+            Ok(()) => unsafe { PostQuitMessage(0) },
+            Err(e) => {
+                log(&format!("update not installed: {e}"));
+                self.notify(t("update_failed"), t("update_manual"), None);
             }
         }
     }
@@ -607,6 +714,11 @@ impl App {
             (self.settings.with_changes(&d.opened_with, &d.settings), (d.autostart != d.autostart_before).then_some(d.autostart))
         };
         self.settings = new;
+        if self.settings.updates {
+            unsafe { SetTimer(Some(self.window), UPDATE, 1000, None) };
+        } else {
+            self.update = None;
+        }
         if let Some(start) = start
             && let Err(e) = autostart::set(start)
         {
@@ -650,6 +762,11 @@ fn pick_folder(owner: HWND, current: &Path) -> Option<PathBuf> {
     }
 }
 
+/// The latest release with its changes.
+fn open_page() {
+    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(update::PAGE), None, None, SW_SHOWNORMAL) };
+}
+
 fn open_folder(dir: &Path) {
     let _ = fs::create_dir_all(dir);
     unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(dir), None, None, SW_SHOWNORMAL) };
@@ -667,8 +784,8 @@ fn reveal(file: &Path) {
 }
 
 /// What the tray menu needs, `None` while a message is being handled.
-fn menu_data() -> Option<Settings> {
-    APP.with(|a| a.try_borrow().ok().and_then(|a| a.as_ref().map(|a| a.settings.clone())))
+fn menu_data() -> Option<(Settings, Option<String>)> {
+    APP.with(|a| a.try_borrow().ok().and_then(|a| a.as_ref().map(|a| (a.settings.clone(), a.update.as_ref().map(|u| u.version.clone())))))
 }
 
 unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
@@ -685,13 +802,17 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                     win::trim_memory();
                 }
             }
+            WM_TIMER if wp.0 == UPDATE => {
+                SetTimer(Some(hwnd), UPDATE, HOUR, None);
+                post(Msg::CheckUpdate);
+            }
             WM_HOTKEY => post(Msg::Input(Input::Hotkey)),
             WM_SECOND => post(Msg::Input(Input::SecondInstance)),
             WM_TRAY => match lp.0 as u32 & 0xFFFF {
                 WM_LBUTTONUP => post(Msg::Input(Input::TrayClick)),
                 WM_RBUTTONUP => {
-                    if let Some(settings) = menu_data()
-                        && let Some(c) = tray::menu(hwnd, &settings, autostart::is_enabled())
+                    if let Some((settings, update)) = menu_data()
+                        && let Some(c) = tray::menu(hwnd, &settings, autostart::is_enabled(), update.as_deref())
                     {
                         post(Msg::Command(c));
                     }

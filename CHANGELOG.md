@@ -2,6 +2,12 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.1.0
+
+- Draw over a screenshot before saving or copying it: arrows, frames, text and coarse squares that hide what is under them. The tools are beside the selected area, with six colors and undo.
+- New versions are downloaded from GitHub in the background and installed when you agree. You can turn this off in Settings. Version 1.0.0 cannot do this yet, so download this one by hand.
+- Fixed: OK in Settings no longer overwrites the language, appearance or video options changed elsewhere while the window was open.
+
 ## 1.0.0
 
 - The program is now called FastScreen. The file to download is `FastScreen.exe`, and new screenshots and videos are named `FastScreen_…`. Your settings and folders stay the same.

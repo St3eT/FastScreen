@@ -7,7 +7,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCSTR, PCWSTR, w};
 
 use crate::hotkey::label_of;
-use crate::i18n::{Lang, t};
+use crate::i18n::{Lang, t, tf};
 use crate::settings::{Settings, ThemeChoice};
 use crate::ui::theme;
 use crate::ui::window::load_icon;
@@ -24,6 +24,7 @@ pub enum Command {
     Language(Option<Lang>),
     Theme(ThemeChoice),
     Autostart,
+    Update,
     Quit,
 }
 
@@ -118,7 +119,7 @@ impl Menu {
 }
 
 /// Shows the menu at the mouse and waits for the choice.
-pub fn menu(window: HWND, settings: &Settings, autostart: bool) -> Option<Command> {
+pub fn menu(window: HWND, settings: &Settings, autostart: bool, update: Option<&str>) -> Option<Command> {
     let (m, languages, themes) = (Menu::new()?, Menu::new()?, Menu::new()?);
     let mut c = Vec::new();
     m.item(&mut c, &format!("{}\t{}", t("menu_select"), label_of(settings.hotkey)), false, Command::Select);
@@ -139,6 +140,9 @@ pub fn menu(window: HWND, settings: &Settings, autostart: bool) -> Option<Comman
     m.submenu(t("menu_theme"), themes);
     m.item(&mut c, t("menu_autostart"), autostart, Command::Autostart);
     m.line();
+    if let Some(version) = update {
+        m.item(&mut c, &tf("menu_update", &[("version", version)]), false, Command::Update);
+    }
     m.item(&mut c, t("menu_quit"), false, Command::Quit);
     unsafe {
         let mut at = POINT::default();

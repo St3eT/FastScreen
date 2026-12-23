@@ -33,3 +33,21 @@ jobs:
           "`nSHA-256 of ``FastScreen.exe``: ``$hash``" | Out-File notes.md -Append -Encoding utf8
           gh release create $env:TAG $exe --verify-tag --title "FastScreen $env:TAG" --notes-file notes.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
+
+  # The version for Windows is out even when one of these fails.
+  previews:
+    needs: release
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: bash .github/package.sh
+      - name: Publish
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload "$TAG" dist/*

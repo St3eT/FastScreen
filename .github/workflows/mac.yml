@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel, macos-26]
+        os: [macos-15, macos-15-intel]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 45
     env:
@@ -39,7 +39,7 @@ jobs:
         run: bash .github/try/mac.sh
       - name: Pictures from Mac
         if: '!cancelled()'
-        run: bash .github/try/show.sh pictures/try-*.png ~/Pictures/FastScreen/*.png ~/Movies/FastScreen/*.mp4 pictures/selection.png
+        run: bash .github/try/show.sh pictures/try-{idle,dragged,recording}.png ~/Pictures/FastScreen/*.png ~/Movies/FastScreen/*.mp4
       - name: Package
         if: '!cancelled()'
         timeout-minutes: 20

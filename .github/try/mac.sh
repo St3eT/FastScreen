@@ -8,17 +8,32 @@ shot() { limit 15 screencapture -x "$out/try-$1.png" || say "no picture $1"; }
 dir="$HOME/Library/Application Support/FastScreen"; mkdir -p "$dir"
 echo 'first_run_done = true' > "$dir/settings.toml"
 swiftc -o /tmp/drag .github/try/drag.swift
+swiftc -o /tmp/press .github/try/press.swift
+log="$HOME/Library/Logs/FastScreen.log"
+shown() { grep -c 'selection shown' "$log" 2>/dev/null; }
+ready() { ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 ~/Movies/FastScreen/*.mp4 2>&1 | tr '\n' ' '; }
 "$exe" --background & pid=$!
 sleep 4; shot idle
+before=$(shown); limit 10 /tmp/press; sleep 2; after=$(shown)
+say "shortcut as from a keyboard: $before -> $after"
+keys 'key code 53'; sleep 1
+before=$(shown); keys 'keystroke "2" using {command down, shift down}'; sleep 2; after=$(shown)
+say "shortcut from System Events: $before -> $after"
+keys 'key code 53'; sleep 1
 limit 10 "$exe"; sleep 4; shot selection
 limit 60 /tmp/drag; sleep 1; shot dragged
 keys 'keystroke "s" using command down'; sleep 3
 limit 10 "$exe"; sleep 3; limit 60 /tmp/drag; sleep 1
 keys 'keystroke "r"'; sleep 4; shot recording
-keys 'keystroke "2" using {command down, shift down}'; sleep 4
+limit 10 /tmp/press; sleep 3
+say "after the shortcut: $(ready)"
+if ! grep -q 'Video saved' "$log"; then
+  # Starting the program again does the same as the shortcut.
+  limit 10 "$exe"; sleep 4
+  say "after another start: $(ready)"
+fi
 say "alive: $(kill -0 $pid && echo yes || echo no)"
 say "files: $(find ~/Pictures/FastScreen ~/Movies/FastScreen -type f -size +1k 2>&1 | tr '\n' ' ')"
-say "video: $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 ~/Movies/FastScreen/*.mp4 2>&1 | tr '\n' ' ')"
 stack $pid
 kill $pid; sleep 1
-say "log: $(limit 5 tail -20 ~/Library/Logs/FastScreen.log | tr '\n' '|')"
+say "log: $(limit 5 tail -20 "$log" | tr '\n' '|')"

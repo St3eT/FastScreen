@@ -1,0 +1,35 @@
+# Publishes a release for every pushed tag such as v0.1.0.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - name: Release notes
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: ./.github/release-notes.ps1 -Tag $env:TAG | Out-File notes.md -Encoding utf8
+      - name: Test
+        run: cargo test --locked --lib
+      - name: Build
+        run: cargo build --locked --release
+      - name: Publish
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $exe = 'target/release/fastscreen.exe'
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLower()
+          "`nSHA-256 of ``fastscreen.exe``: ``$hash``" | Out-File notes.md -Append -Encoding utf8
+          gh release create $env:TAG $exe --verify-tag --title "Fastscreen $env:TAG" --notes-file notes.md
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }

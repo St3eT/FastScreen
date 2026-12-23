@@ -24,6 +24,8 @@ jobs:
           - os: ubuntu-24.04
           - os: macos-15-intel
     runs-on: ${{ matrix.os }}
+    # A program that waits for an answer nobody gives would hold the computer for hours.
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -50,15 +52,21 @@ jobs:
       - name: Pictures from Linux
         if: runner.os == 'Linux' && !cancelled()
         run: bash .github/try/show.sh pictures/try-*.png ~/Pictures/FastScreen/*.png ~/Videos/FastScreen/*.mp4 pictures/selection.png
-      - name: Try it on Mac
+      - name: Build on Mac
         if: runner.os == 'macOS' && !cancelled()
+        timeout-minutes: 20
         run: |
           which ffprobe || brew install -q ffmpeg
           cargo build --locked --config profile.dev.opt-level=2
-          set -o pipefail
-          cargo test --locked --test screen -- --ignored --test-threads=1 2>&1 | tee -a test.log || failed=1
-          bash .github/try/mac.sh
-          exit ${failed:-0}
+          cargo test --locked --test screen --no-run
+      - name: Pictures and video on Mac
+        if: runner.os == 'macOS' && !cancelled()
+        timeout-minutes: 6
+        run: bash .github/try/mac-screen.sh
+      - name: Try it on Mac
+        if: runner.os == 'macOS' && !cancelled()
+        timeout-minutes: 6
+        run: bash .github/try/mac.sh
       - name: Pictures from Mac
         if: runner.os == 'macOS' && !cancelled()
         run: bash .github/try/show.sh pictures/try-*.png ~/Pictures/FastScreen/*.png ~/Movies/FastScreen/*.mp4 pictures/selection.png

@@ -2,7 +2,7 @@ name: Mac
 # Only the trial on a Mac, on whichever kind GitHub has free.
 on:
   push:
-    branches: [feat/mac, main]
+    branches: ["feat/mac*", main]
 permissions:
   contents: read
 concurrency:
@@ -13,7 +13,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [macos-15, macos-15-intel]
+        os: [macos-15]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 80
     env:

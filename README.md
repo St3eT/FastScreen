@@ -19,6 +19,8 @@
 - **Updates itself:** a new version is downloaded in the background and installed when you agree.
 - **Light and dark** appearance, and six languages: Czech, Slovak, English, German, Polish and Spanish.
 
+![Drawing over the selected area](docs/images/draw.png)
+
 ![Recording an area](docs/images/record.png)
 
 ## Getting started

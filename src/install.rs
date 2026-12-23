@@ -55,8 +55,12 @@ fn same(a: &Path, b: &Path) -> bool {
     a.to_string_lossy().to_lowercase() == b.to_string_lossy().to_lowercase()
 }
 
-fn is_installed(p: &Places) -> bool {
+fn runs_from(p: &Places) -> bool {
     std::env::current_exe().is_ok_and(|e| same(&e, &p.exe))
+}
+
+pub fn is_installed() -> bool {
+    places().is_some_and(|p| runs_from(&p))
 }
 
 fn file_version(file: &Path) -> Option<[u32; 3]> {
@@ -136,7 +140,7 @@ fn close_running() -> Result<()> {
 /// Installs the program if needed and starts the installed one. `false` when
 /// this copy should run itself.
 pub fn hand_over(background: bool) -> bool {
-    let Some(p) = places().filter(|p| !is_installed(p)) else { return false };
+    let Some(p) = places().filter(|p| !runs_from(p)) else { return false };
     let go = || -> Result<()> {
         let mut command = Command::new(&p.exe);
         let ours = update::version(env!("CARGO_PKG_VERSION")).unwrap_or_default();
@@ -156,6 +160,10 @@ pub fn hand_over(background: bool) -> bool {
         if background {
             command.arg("--background");
         }
+        // Not the folder of the download, which would stay in use.
+        if let Some(dir) = p.exe.parent() {
+            command.current_dir(dir);
+        }
         command.spawn().map(|_| ())
     };
     go().inspect_err(|e| log(&format!("not installed: {e}"))).is_ok()
@@ -163,7 +171,7 @@ pub fn hand_over(background: bool) -> bool {
 
 /// Lists the installed program in Windows settings, with its current version.
 pub fn register() {
-    let Some(p) = places().filter(is_installed) else { return };
+    let Some(p) = places().filter(runs_from) else { return };
     let exe = p.exe.display();
     let folder = p.exe.parent().unwrap_or(&p.exe).display().to_string();
     let set = |name: PCWSTR, text: &str| {
@@ -185,11 +193,28 @@ pub fn register() {
     }
 }
 
+/// Moves the program to a temporary folder, which Windows clears on its own.
+fn move_away(exe: &Path) -> Result<()> {
+    let name = format!("FastScreen-removed-{}.exe", std::process::id());
+    fs::rename(exe, std::env::temp_dir().join(&name)).or_else(|_| {
+        // The usual one may be on another drive, where a file cannot be renamed to.
+        let near = win::known_folder(&FOLDERID_LocalAppData).ok_or_else(|| Error::other("no local folder"))?.join("Temp");
+        fs::create_dir_all(&near)?;
+        fs::rename(exe, near.join(&name))
+    })
+}
+
 /// Removes the program. Settings, screenshots and videos stay.
 pub fn uninstall() {
-    let Some(p) = places().filter(is_installed) else { return };
+    let Some(p) = places().filter(runs_from) else { return };
     if let Err(e) = close_running() {
         log(&format!("not uninstalled: {e}"));
+        return;
+    }
+    // A running program can be moved but not deleted. First, so that a failure
+    // leaves everything working.
+    if let Err(e) = move_away(&p.exe) {
+        log(&format!("program not removed: {e}"));
         return;
     }
     if let Err(e) = autostart::set(false) {
@@ -198,13 +223,6 @@ pub fn uninstall() {
     let _ = fs::remove_file(&p.link);
     for rest in ["new", "old", "part"] {
         let _ = fs::remove_file(update::beside(&p.exe, rest));
-    }
-    // A running program can be moved but not deleted; Windows clears the
-    // temporary folder on its own.
-    let away = std::env::temp_dir().join(format!("FastScreen-removed-{}.exe", std::process::id()));
-    if let Err(e) = fs::rename(&p.exe, away) {
-        log(&format!("program not removed: {e}"));
-        return;
     }
     if let Some(dir) = p.exe.parent() {
         let _ = fs::remove_dir(dir);

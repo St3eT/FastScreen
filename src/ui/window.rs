@@ -293,6 +293,8 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let _ = ReleaseCapture();
             }
             WM_RBUTTONDOWN => host.run(hwnd, None, Input { right_pressed: true, ..Default::default() }),
+            // Held Enter or Escape would answer the next thing too.
+            WM_KEYDOWN if lp.0 >> 30 & 1 == 1 && (wp.0 == usize::from(VK_RETURN.0) || wp.0 == usize::from(VK_ESCAPE.0)) => {}
             WM_KEYDOWN | WM_SYSKEYDOWN if !(msg == WM_SYSKEYDOWN && wp.0 == usize::from(VK_F4.0)) => {
                 let key = Key { vk: wp.0 as u32, modifiers: modifiers() };
                 host.run(hwnd, None, Input { key: Some(key), ..Default::default() });

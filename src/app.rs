@@ -46,6 +46,8 @@ const WM_QUEUE: u32 = WM_APP + 3;
 const TRIM: usize = 1;
 /// Timer that looks for a new version.
 const UPDATE: usize = 2;
+/// Timer that tells about an update found during a selection or a recording.
+const ANNOUNCE: usize = 3;
 const FIRST_CHECK: u32 = if cfg!(debug_assertions) { 1000 } else { 20_000 };
 const HOUR: u32 = 3_600_000;
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -75,6 +77,7 @@ pub enum Msg {
     NotificationClicked,
     /// Time to look for a new version.
     CheckUpdate,
+    AnnounceUpdate,
     UpdateChecked(std::io::Result<Option<Update>>),
     InstallUpdate,
 }
@@ -324,6 +327,7 @@ impl App {
                 }
             }
             Msg::CheckUpdate => self.check_update(),
+            Msg::AnnounceUpdate => self.announce_update(),
             Msg::UpdateChecked(result) => self.update_checked(result),
             Msg::InstallUpdate => self.install_update(),
         }
@@ -367,8 +371,11 @@ impl App {
                 w.destroy();
             }
             tray::show(self.window, false);
-            self.announce_update();
-            unsafe { SetTimer(Some(self.window), TRIM, 3000, None) };
+            unsafe {
+                SetTimer(Some(self.window), TRIM, 3000, None);
+                // Later, so it does not replace the message about a saved file.
+                SetTimer(Some(self.window), ANNOUNCE, 8000, None);
+            }
         }
     }
 
@@ -727,6 +734,7 @@ impl App {
             unsafe { SetTimer(Some(self.window), UPDATE, 1000, None) };
         } else {
             self.update = None;
+            self.checked = None;
         }
         if let Some(start) = start
             && let Err(e) = autostart::set(start)
@@ -814,6 +822,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             WM_TIMER if wp.0 == UPDATE => {
                 SetTimer(Some(hwnd), UPDATE, HOUR, None);
                 post(Msg::CheckUpdate);
+            }
+            WM_TIMER if wp.0 == ANNOUNCE => {
+                let _ = KillTimer(Some(hwnd), ANNOUNCE);
+                post(Msg::AnnounceUpdate);
             }
             WM_HOTKEY => post(Msg::Input(Input::Hotkey)),
             WM_SECOND => post(Msg::Input(Input::SecondInstance)),

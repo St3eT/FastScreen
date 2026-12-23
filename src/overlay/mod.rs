@@ -40,6 +40,9 @@ struct Overlay {
     microphones: Vec<(String, String)>,
 }
 
+/// A mouse position over nothing.
+const AWAY: (f32, f32) = (-1e6, -1e6);
+
 pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], options: RecordOptions, color: usize) -> windows::core::Result<Window> {
     let (x, y) = picture.origin;
     let (w, h) = (picture.w, picture.h);
@@ -153,13 +156,20 @@ impl Overlay {
         self.show_colors = false;
     }
 
-    /// Drawing tools beside the selection.
-    fn tools(&mut self, ui: &mut Ui, sel: Rect, bar: R, monitor: Rect) {
+    /// Where the tools are, and the list of colors opened from them.
+    fn tools_places(ui: &Ui, sel: Rect, bar: R, monitor: Rect) -> (R, R) {
         let (pad, side, gap) = (ui.s(6.0), ui.s(32.0), ui.s(4.0));
         let size = (side + 2.0 * pad, 6.0 * side + 5.0 * gap + 2.0 * pad);
         let bar = Rect { x: bar.x as i32, y: bar.y as i32, w: bar.w.ceil() as i32, h: bar.h.ceil() as i32 };
         let (x, y) = tools_position(sel, (size.0 as i32, size.1 as i32), bar, monitor);
         let r = R::new(x as f32, y as f32, size.0, size.1);
+        let (w, h) = (COLORS.len() as f32 * (side + gap) - gap + 2.0 * pad, side + 2.0 * pad);
+        (r, R::new(beside_tools(r, w, gap, monitor), r.y + 4.0 * (side + gap), w, h))
+    }
+
+    /// Drawing tools beside the selection.
+    fn tools(&mut self, ui: &mut Ui, r: R, monitor: Rect) {
+        let (pad, side, gap) = (ui.s(6.0), ui.s(32.0), ui.s(4.0));
         panel(ui, r);
         let slot = |i: usize| R::new(r.x + pad, r.y + pad + i as f32 * (side + gap), side, side);
         let p = ui.palette;
@@ -192,37 +202,36 @@ impl Overlay {
             self.drawing.undo();
         }
 
-        // On the side with more room, so it stays on the monitor.
-        let beside = |w: f32, h: f32, at: R| {
-            let left = r.x - w - gap;
-            let x = if left >= monitor.x as f32 { left } else { r.right() + gap };
-            R::new(x, at.y + (at.h - h) / 2.0, w, h)
-        };
-        if self.show_colors {
-            let colors = beside(COLORS.len() as f32 * (side + gap) - gap + 2.0 * pad, side + 2.0 * pad, slot(4));
-            panel(ui, colors);
-            for (i, color) in COLORS.into_iter().enumerate() {
-                let at = R::new(colors.x + pad + i as f32 * (side + gap), colors.y + pad, side, side);
-                if ui.icon_button(at, None, "", ButtonKind::Flat) {
-                    self.color = i;
-                    self.show_colors = false;
-                    post(Msg::DrawColor(i));
-                }
-                if let Some(c) = ui.canvas {
-                    swatch(ui, c, at, color, i == self.color);
-                }
-            }
-            if ui.input.pressed && !ui.over_control {
-                self.show_colors = false;
-            }
-        } else if let Some((i, name)) = names.enumerate().find(|(i, _)| slot(*i).contains(ui.input.mouse)) {
+        if !self.show_colors
+            && let Some((i, name)) = names.enumerate().find(|(i, _)| slot(*i).contains(ui.input.mouse))
+        {
             let w = measure(t(name), Font::Text, ui.s(TEXT), None).0;
-            let at = beside(w + ui.s(20.0), ui.s(28.0), slot(i));
+            let (w, h) = (w + ui.s(20.0), ui.s(28.0));
+            let at = R::new(beside_tools(r, w, gap, monitor), slot(i).y + (side - h) / 2.0, w, h);
             if let Some(c) = ui.canvas {
                 c.fill_round(at, ui.s(4.0), p.background);
                 c.stroke_round(at, ui.s(4.0), ui.s(1.0), p.border);
             }
             ui.text(at, t(name), Font::Text, Align::Center, p.text);
+        }
+    }
+
+    fn colors(&mut self, ui: &mut Ui, r: R) {
+        let (pad, side, gap) = (ui.s(6.0), ui.s(32.0), ui.s(4.0));
+        panel(ui, r);
+        for (i, color) in COLORS.into_iter().enumerate() {
+            let at = R::new(r.x + pad + i as f32 * (side + gap), r.y + pad, side, side);
+            if ui.icon_button(at, None, "", ButtonKind::Flat) {
+                self.color = i;
+                self.show_colors = false;
+                post(Msg::DrawColor(i));
+            }
+            if let Some(c) = ui.canvas {
+                swatch(ui, c, at, color, i == self.color);
+            }
+        }
+        if ui.input.pressed && !ui.over_control {
+            self.show_colors = false;
         }
     }
 
@@ -235,6 +244,12 @@ impl Overlay {
         let size = (widths.iter().sum::<f32>() + gap * 4.0 + pad * 2.0, h + pad * 2.0);
         let (x, y) = toolbar_position(sel, (size.0 as i32, size.1 as i32), monitor);
         let bar = R::new(x as f32, y as f32, size.0, size.1);
+        let (tools, colors) = Self::tools_places(ui, sel, bar, monitor);
+        let mouse = ui.input.mouse;
+        if self.show_colors && !self.show_options && colors.contains(mouse) {
+            // The colors may lie over buttons, which must not see the mouse.
+            ui.input.mouse = AWAY;
+        }
         panel(ui, bar);
 
         let p = ui.palette;
@@ -291,8 +306,13 @@ impl Overlay {
             }
         }
         if !self.show_options {
-            self.tools(ui, sel, bar, monitor);
+            self.tools(ui, tools, monitor);
+            ui.input.mouse = mouse;
+            if self.show_colors {
+                self.colors(ui, colors);
+            }
         }
+        ui.input.mouse = mouse;
     }
 
     fn mouse(&mut self, ui: &mut Ui) {
@@ -301,7 +321,7 @@ impl Overlay {
         let hit = self.model.hit(at, reach);
         if let Some(sel) = self.model.selection().filter(|_| self.tool.is_some() || !self.drawing.is_empty()) {
             // Pressing outside would start a new selection and lose the drawing.
-            let clamped = (at.0.clamp(sel.x, sel.right() - 1), at.1.clamp(sel.y, sel.bottom() - 1));
+            let clamped = (at.0.clamp(sel.x, sel.right()), at.1.clamp(sel.y, sel.bottom()));
             if ui.input.pressed && !ui.over_control {
                 match (hit, self.tool) {
                     (Hit::Inside, Some(tool)) => self.drawing.press(tool, at, self.color, ui.scale),
@@ -380,6 +400,12 @@ impl Overlay {
             post(Msg::Record(place, m));
         }
     }
+}
+
+/// Left edge of something `w` wide on the side of the tools with room for it.
+fn beside_tools(tools: R, w: f32, gap: f32, monitor: Rect) -> f32 {
+    let left = tools.x - w - gap;
+    if left >= monitor.x as f32 { left } else { tools.right() + gap }
 }
 
 /// A filled circle with an outline that keeps black and white visible.

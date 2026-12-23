@@ -12,6 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use super::canvas::{Canvas, R};
+use super::cursor;
 use super::theme;
 use super::widgets::{Input, Key, Pointer, Ui, UiState};
 use crate::geometry::Rect;
@@ -303,10 +304,14 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             WM_SYSCHAR => {} // no beep for Alt combinations
             WM_TIMER => host.run(hwnd, None, Input { timer: true, ..Default::default() }),
             WM_SETCURSOR if lp.0 as u32 & 0xFFFF == HTCLIENT => {
-                let id = match host.pointer.get() {
-                    Pointer::Arrow => IDC_ARROW,
+                let pointer = host.pointer.get();
+                if pointer == Pointer::Cross {
+                    SetCursor(Some(cursor::crosshair()));
+                    return LRESULT(1);
+                }
+                let id = match pointer {
+                    Pointer::Arrow | Pointer::Cross => IDC_ARROW,
                     Pointer::Hand => IDC_HAND,
-                    Pointer::Cross => IDC_CROSS,
                     Pointer::Move => IDC_SIZEALL,
                     Pointer::SizeWE => IDC_SIZEWE,
                     Pointer::SizeNS => IDC_SIZENS,

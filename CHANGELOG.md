@@ -4,7 +4,7 @@ Every version has its own section here. Its text becomes the description of the 
 
 ## 1.2.0
 
-- Preview for Linux and Mac: the same screenshots, drawing and video with sound. **It has only been tested automatically, not by a person on a real computer**, so please report what does not work. How to start it and what is different is in the README.
+- Preview for Linux: the same screenshots, drawing and video with sound. **It has only been tested automatically, not by a person on a real computer**, so please report what does not work. How to start it and what is different is in the README.
 - The tray menu has a new item, Uninstall…, which removes the program after you confirm it. Settings, screenshots and videos stay.
 - The buttons have new icons, drawn by the program itself.
 

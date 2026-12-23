@@ -187,6 +187,11 @@ impl Source {
         }
     }
 
+    /// Whether a window is followed, and not a place on the screen.
+    pub fn is_window(&self) -> bool {
+        matches!(self.shared.target, Target::Window)
+    }
+
     /// Fails once the window is closed, or the monitor is disconnected or changes its resolution.
     pub fn check(&self) -> Res<()> {
         if self.shared.lost.load(Ordering::SeqCst) || self.control.as_ref().is_none_or(|c| c.is_finished()) {

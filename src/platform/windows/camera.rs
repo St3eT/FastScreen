@@ -20,6 +20,20 @@ pub struct Camera {
     source: Option<IMFMediaSource>,
 }
 
+/// Turns the camera off from another thread, even while [`Camera::read`] waits for a picture.
+pub struct Switch(Option<IMFMediaSource>);
+
+// Media sources can be used from any thread.
+unsafe impl Send for Switch {}
+
+impl Switch {
+    pub fn off(self) {
+        if let Some(s) = self.0 {
+            let _ = unsafe { s.Shutdown() };
+        }
+    }
+}
+
 /// Development builds can use a video in place of a camera.
 fn pretended() -> Option<String> {
     std::env::var("FASTSCREEN_CAMERA").ok().filter(|_| cfg!(debug_assertions))
@@ -101,6 +115,10 @@ impl Camera {
             camera.reader.SetCurrentMediaType(VIDEO, None, &t)?;
             Ok(camera)
         }
+    }
+
+    pub fn switch(&self) -> Switch {
+        Switch(self.source.clone())
     }
 
     /// Waits for the next picture.

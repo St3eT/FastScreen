@@ -345,7 +345,6 @@ impl App {
             Action::CloseOverlay => self.close_overlay(),
             Action::StartCountdown => {
                 self.close_overlay();
-                self.start_camera();
                 if let Some((region, monitor)) = self.target {
                     match controls::countdown(region, monitor, self.settings.record.countdown) {
                         Ok(w) => self.countdown = Some(w),
@@ -475,6 +474,7 @@ impl App {
         self.target = Some((region, monitor));
         // The camera is a window of its own, which only a recorded area shows.
         self.target_window = window.filter(|_| !self.wants_camera());
+        self.start_camera();
         self.input(Input::RecordClicked);
     }
 
@@ -482,7 +482,7 @@ impl App {
         platform::camera::AVAILABLE && self.settings.record.camera.is_some()
     }
 
-    /// Already during the countdown, because cameras need a while.
+    /// Before the countdown, because cameras need a while.
     fn start_camera(&mut self) {
         if let (Some((region, monitor)), Some(id), true, None) = (self.target, self.settings.record.camera.clone(), self.wants_camera(), &self.camera) {
             self.camera = Bubble::start(id, region, monitor).inspect_err(|e| log(&format!("camera: {e}"))).ok();
@@ -490,13 +490,12 @@ impl App {
     }
 
     fn start_recording(&mut self) {
-        self.start_camera();
         let Some((region, monitor)) = self.target else { return };
         let path = free_path(&self.video_dir(), system::local_time(), "mp4");
         let request = RecordRequest { region, monitor: monitor.handle, window: self.target_window, options: self.settings.record.clone(), path };
         match Recorder::start(request, |e| post(Msg::Recorder(e))) {
             Ok(r) => {
-                match controls::Controls::show(region, monitor, r.watch(), self.target_window.is_none()) {
+                match controls::Controls::show(region, monitor, r.watch(), !r.follows_window()) {
                     Ok(c) => self.controls = Some(c),
                     Err(e) => log(&format!("control panel: {e}")),
                 }
@@ -663,7 +662,7 @@ impl App {
             Command::Select => self.input(Input::TrayClick),
             Command::OpenImages => open_folder(&self.image_dir()),
             Command::OpenVideos => open_folder(&self.video_dir()),
-            Command::EditVideo => match newest_video(&self.video_dir()) {
+            Command::EditVideo => match newest_video(&self.video_dir(), self.recorder.as_ref().map(Recorder::path)) {
                 Some(path) => self.edit_video(path),
                 None => self.notify("FastScreen", t("edit_nothing"), None),
             },
@@ -921,7 +920,7 @@ fn on_event(e: Event) {
         Event::SessionEnding => APP.with(|a| {
             if let Ok(mut a) = a.try_borrow_mut()
                 && let Some(a) = a.as_mut()
-                && a.recorder.is_some()
+                && (a.recorder.is_some() || a.editor.is_some())
             {
                 let _hold = shell::hold_session(t("finishing"));
                 a.finish_recording();

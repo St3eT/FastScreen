@@ -103,9 +103,9 @@ impl Overlay {
         self.windows.iter().find(|w| w.rect.contains((mouse.0 as i32, mouse.1 as i32)))
     }
 
-    /// The window that is exactly selected.
+    /// The window that is exactly selected. Its part outside the desktop cannot be.
     fn chosen_window(&self, sel: Rect) -> Option<isize> {
-        self.windows.iter().find(|w| w.rect == sel).map(|w| w.handle)
+        self.windows.iter().find(|w| model::whole(w.rect, self.model.desktop()) == Some(sel)).map(|w| w.handle)
     }
 
     fn on_desktop(&self, r: Rect) -> Rect {

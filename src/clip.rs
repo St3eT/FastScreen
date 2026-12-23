@@ -203,10 +203,11 @@ impl Export {
                 Format::Video => cut(&from, &to, part, &p),
                 Format::Gif => gif::write(&from, &to, part, &p),
             };
-            if result.is_err() {
+            let stopped = p.stopped();
+            if result.is_err() || stopped {
                 let _ = fs::remove_file(&to);
             }
-            if !p.stopped() {
+            if !stopped {
                 post(Msg::Exported(format, result.map(|()| to).map_err(|e| e.to_string())));
             }
         })?;

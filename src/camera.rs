@@ -9,7 +9,7 @@ use crate::app::{Msg, post};
 use crate::clip::shrink;
 use crate::geometry::{MARGIN, MonitorInfo, Rect};
 use crate::platform::Result;
-use crate::platform::camera::Camera;
+use crate::platform::camera::{Camera, Switch};
 use crate::screenshot::Image;
 use crate::ui::canvas::Bitmap;
 use crate::ui::widgets::{Pointer, Ui};
@@ -21,6 +21,7 @@ const WIDTH: f32 = 240.0;
 struct Shared {
     stop: AtomicBool,
     picture: Mutex<Option<Image>>,
+    switch: Mutex<Option<Switch>>,
 }
 
 /// The camera is on until dropped.
@@ -61,7 +62,8 @@ impl Bubble {
             let mut shown = false;
             let mut go = || {
                 let mut camera = Camera::open(&id)?;
-                while !s.stop.load(Ordering::Relaxed) {
+                *s.switch.lock().unwrap() = Some(camera.switch());
+                while !s.stop.load(Ordering::SeqCst) {
                     let picture = cut(camera.read()?, (place.w as u32, place.h as u32));
                     *s.picture.lock().unwrap() = Some(picture);
                     if !std::mem::replace(&mut shown, true) {
@@ -72,7 +74,7 @@ impl Bubble {
             };
             let result: crate::recorder::Res<()> = go();
             if let Err(e) = result
-                && !s.stop.load(Ordering::Relaxed)
+                && !s.stop.load(Ordering::SeqCst)
             {
                 post(Msg::CameraLost(e.to_string()));
             }
@@ -93,7 +95,12 @@ impl Bubble {
 
 impl Drop for Bubble {
     fn drop(&mut self) {
-        self.shared.stop.store(true, Ordering::Relaxed);
+        self.shared.stop.store(true, Ordering::SeqCst);
+        // A camera that stopped sending pictures would otherwise stay on.
+        // Not here, because its driver can take a while.
+        if let Some(s) = self.shared.switch.lock().unwrap().take() {
+            let _ = thread::Builder::new().spawn(move || s.off());
+        }
         if let Some(w) = self.window.take().filter(|w| w.exists()) {
             w.destroy();
         }

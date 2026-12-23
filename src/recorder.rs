@@ -88,6 +88,8 @@ impl Session {
 pub struct Recorder {
     session: Arc<Session>,
     thread: Option<JoinHandle<()>>,
+    path: PathBuf,
+    follows_window: bool,
 }
 
 pub struct Watch(Arc<Session>);
@@ -125,9 +127,20 @@ impl Recorder {
         });
         let (ready, started) = channel();
         let s = session.clone();
+        let path = request.path.clone();
         let thread = thread::Builder::new().name("recorder".into()).spawn(move || run(&s, request, ready))?;
-        started.recv().map_err(|_| "the recorder thread ended")??;
-        Ok(Recorder { session, thread: Some(thread) })
+        let follows_window = started.recv().map_err(|_| "the recorder thread ended")??;
+        Ok(Recorder { session, thread: Some(thread), path, follows_window })
+    }
+
+    /// `false` also when the chosen window could not be captured and its place is recorded.
+    pub fn follows_window(&self) -> bool {
+        self.follows_window
+    }
+
+    /// The file being written.
+    pub fn path(&self) -> &Path {
+        &self.path
     }
 
     pub fn pause(&self) {
@@ -182,7 +195,7 @@ impl Recorder {
     }
 }
 
-fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<()>>) {
+fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<bool>>) {
     encoder::load();
     let path = request.path.clone();
     match prepare(&request) {
@@ -192,7 +205,7 @@ fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<()>>) {
         }
         Ok((source, encoder)) => {
             *session.timeline.lock().unwrap() = Timeline::new(now());
-            let _ = ready.send(Ok(()));
+            let _ = ready.send(Ok(source.is_window()));
             let result = record(session, &request, &source, &encoder);
             session.listening.store(false, Ordering::SeqCst);
             let finalized = encoder.finish();

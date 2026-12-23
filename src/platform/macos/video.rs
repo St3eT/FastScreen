@@ -72,6 +72,11 @@ impl Source {
         Ok(Source { shared, _stream: stream })
     }
 
+    /// Whether a window is followed. Not possible here yet.
+    pub fn is_window(&self) -> bool {
+        false
+    }
+
     pub fn check(&self) -> Res<()> {
         if self.shared.lost.load(Ordering::SeqCst) { Err("the screen can no longer be captured".into()) } else { Ok(()) }
     }

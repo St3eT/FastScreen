@@ -37,7 +37,12 @@ fn grey(i: i64) -> i64 {
 }
 
 /// Three seconds, each picture lighter than the one before, with or without sound.
-fn video(name: &str, (w, h): (u32, u32), sound: bool) -> PathBuf {
+fn video(name: &str, size: (u32, u32), sound: bool) -> PathBuf {
+    uneven(name, size, 3 * FPS, if sound { 3 * FPS } else { 0 })
+}
+
+/// The same with chosen lengths of the picture and of the sound, in pictures.
+fn uneven(name: &str, (w, h): (u32, u32), pictures: i64, sounds: i64) -> PathBuf {
     load();
     let path = std::env::temp_dir().join(format!("fastscreen-clip-{name}-{}.mp4", std::process::id()));
     unsafe {
@@ -68,7 +73,7 @@ fn video(name: &str, (w, h): (u32, u32), sound: bool) -> PathBuf {
             t.SetUINT32(&MF_MT_AUDIO_AVG_BYTES_PER_SECOND, bytes).unwrap();
             t
         };
-        let a = sound.then(|| {
+        let a = (sounds > 0).then(|| {
             let a = writer.AddStream(&audio(&MFAudioFormat_AAC, 16_000)).unwrap();
             let pcm = audio(&MFAudioFormat_PCM, 192_000);
             pcm.SetUINT32(&MF_MT_AUDIO_BLOCK_ALIGNMENT, 4).unwrap();
@@ -76,15 +81,23 @@ fn video(name: &str, (w, h): (u32, u32), sound: bool) -> PathBuf {
             a
         });
         writer.BeginWriting().unwrap();
-        for i in 0..3 * FPS {
-            let g = grey(i) as u8;
+        for i in 0..pictures.max(sounds) {
+            if i == pictures {
+                writer.NotifyEndOfSegment(v).unwrap();
+            }
+            if let Some(a) = a.filter(|_| i == sounds) {
+                writer.NotifyEndOfSegment(a).unwrap();
+            }
+            let g = grey(i % 90) as u8;
             let mut data = [g, g, g, 255].repeat((w * h) as usize);
             // The top left corner is black, to notice a picture turned over.
             for y in 0..h as usize / 4 {
                 data[y * w as usize * 4..][..w as usize].fill(0);
             }
-            writer.WriteSample(v, &sample(&data, i * FRAME, FRAME)).unwrap();
-            if let Some(a) = a {
+            if i < pictures {
+                writer.WriteSample(v, &sample(&data, i * FRAME, FRAME)).unwrap();
+            }
+            if let Some(a) = a.filter(|_| i < sounds) {
                 // Silence in the first half, a tone in the second.
                 let pcm: Vec<u8> = (0..1600)
                     .flat_map(|n| {
@@ -243,4 +256,27 @@ fn camera_pictures_are_the_right_way_up() {
     assert!(Camera::open("not connected").is_err());
     drop(camera);
     std::fs::remove_file(&path).unwrap();
+}
+
+/// The writer waits for the stream that is behind, so it must know when one ended.
+#[test]
+fn sound_and_picture_may_have_different_lengths() {
+    for (name, pictures, sounds) in [("long-sound", 2 * FPS, 14 * FPS), ("long-picture", 14 * FPS, 2 * FPS)] {
+        let path = uneven(name, (320, 180), pictures, sounds);
+        let out = path.with_extension("out.mp4");
+        let (tx, rx) = std::sync::mpsc::channel();
+        let (from, to) = (path.clone(), out.clone());
+        std::thread::spawn(move || {
+            let _ = tx.send(cut(&from, &to, (0, 14 * FPS * FRAME), &Progress::default()).map_err(|e| e.to_string()));
+        });
+        let done = rx.recv_timeout(std::time::Duration::from_secs(20));
+        done.unwrap_or_else(|_| panic!("{name} never ends")).unwrap();
+        assert_eq!(greys(&out).0.len() as i64, pictures, "{name}");
+        if name == "long-sound" {
+            // Nothing to see in this part.
+            assert!(cut(&path, &out, (5 * FPS * FRAME, 9 * FPS * FRAME), &Progress::default()).is_err());
+        }
+        std::fs::remove_file(&path).unwrap();
+        let _ = std::fs::remove_file(&out);
+    }
 }

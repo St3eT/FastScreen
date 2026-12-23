@@ -342,8 +342,9 @@ fn squares(picture: &Frozen, area: Rect, side: i32) -> Vec<(Rect, u32)> {
             let mut count = 0;
             for row in r.y.max(0)..r.bottom().min(picture.h) {
                 let at = |x: i32| ((row * picture.w + x) * 4) as usize;
-                let (from, to) = (r.x.max(0), r.right().min(picture.w));
-                for p in picture.bgra[at(from)..at(to.max(from))].as_chunks::<4>().0 {
+                let from = r.x.clamp(0, picture.w);
+                let to = r.right().clamp(from, picture.w);
+                for p in picture.bgra[at(from)..at(to)].as_chunks::<4>().0 {
                     for (s, v) in sum.iter_mut().zip(p) {
                         *s += u32::from(*v);
                     }
@@ -490,6 +491,18 @@ mod tests {
         d.press(tool, from, STYLE);
         d.moved(to, &picture());
         d.release();
+    }
+
+    #[test]
+    fn blur_can_be_moved_past_the_corner() {
+        for to in [(195, 95), (400, 400), (-300, -300)] {
+            let mut d = Drawing::default();
+            drag(&mut d, Tool::Blur, (100, 40), (160, 90));
+            assert!(d.grab((105, 45), 4.0));
+            d.moved(to, &picture());
+            d.release();
+            assert_eq!(d.shapes().len(), 1);
+        }
     }
 
     #[test]

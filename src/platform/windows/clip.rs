@@ -193,6 +193,8 @@ fn cut_with(from: &Path, to: &Path, (start, end): (i64, i64), progress: &Progres
                     let last = held.as_ref().map_or(end, |(at, s)| end.min(*at + s.GetSampleDuration().unwrap_or(0).max(1)));
                     put(&mut held, last)?;
                     video_done = true;
+                    // Otherwise the writer waits for more of it and stops taking the sound.
+                    writer.NotifyEndOfSegment(video)?;
                     source.reader.SetStreamSelection(index, false)?;
                 } else if let Some(s) = sample {
                     put(&mut held, at)?;
@@ -220,9 +222,13 @@ fn cut_with(from: &Path, to: &Path, (start, end): (i64, i64), progress: &Progres
                 }
                 if ended && !audio_done {
                     audio_done = true;
+                    writer.NotifyEndOfSegment(stream)?;
                     source.reader.SetStreamSelection(index, false)?;
                 }
             }
+        }
+        if !written {
+            return Err("there is no picture in this part".into());
         }
         writer.Finalize()?;
     }

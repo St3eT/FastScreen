@@ -96,7 +96,7 @@ To run it from another place, such as a USB drive, without installing, start it 
 ## Known limits
 
 - A video covers one monitor only and needs an area of at least 64 × 64 pixels.
-- A window that is partly outside its monitor is recorded as an ordinary area, and so is a window when the camera is on.
+- With the camera on, a chosen window is recorded as an ordinary area, and so is a window that Windows cannot capture. The frame around the area shows it.
 - Areas larger than 4096 × 2304 are scaled down in the video.
 - On Windows 10 the system may draw a yellow border around the recorded monitor.
 - On Linux and Wayland the selection covers only the monitor with the mouse, and a desktop scaled above 100 % may give less sharp pictures.

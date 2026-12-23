@@ -8,6 +8,7 @@ use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::UI::WindowsAndMessaging::GetWindowRect;
 use windows::core::Interface;
 use windows_capture::capture::{CaptureControl, Context, GraphicsCaptureApiHandler};
 use windows_capture::frame::Frame;
@@ -117,11 +118,54 @@ pub(super) fn texture(device: &ID3D11Device, width: u32, height: u32) -> Res<ID3
     t.ok_or_else(|| "no capture texture".into())
 }
 
+/// Asks a window for a new picture after it changed its size. The first one is
+/// lost while the capture adapts, and a window that is still sends no other.
+struct Nudge {
+    window: HWND,
+    bounds: (i32, i32),
+    /// Size of the last picture when the window changed.
+    picture: (u32, u32),
+    next: Instant,
+    left: u32,
+}
+
+impl Nudge {
+    const WAIT: Duration = Duration::from_millis(200);
+
+    fn new(window: HWND) -> Nudge {
+        Nudge { window, bounds: extent(window), picture: (0, 0), next: Instant::now() + Self::WAIT, left: 0 }
+    }
+
+    fn check(&mut self, picture: (u32, u32)) {
+        if Instant::now() < self.next {
+            return;
+        }
+        self.next = Instant::now() + Self::WAIT;
+        let bounds = extent(self.window);
+        if bounds != self.bounds {
+            (self.bounds, self.picture, self.left) = (bounds, picture, 3);
+        } else if self.left > 0 {
+            self.left = if picture == self.picture { self.left - 1 } else { 0 };
+            if self.left > 0 {
+                let _ = unsafe { RedrawWindow(Some(self.window), None, None, RDW_INVALIDATE | RDW_FRAME | RDW_ALLCHILDREN) };
+            }
+        }
+    }
+}
+
+/// Width and height of a window.
+fn extent(window: HWND) -> (i32, i32) {
+    let mut r = RECT::default();
+    let _ = unsafe { GetWindowRect(window, &mut r) };
+    (r.right - r.left, r.bottom - r.top)
+}
+
 pub struct Source {
     pub device: ID3D11Device,
     shared: Arc<Shared>,
     /// `None` only while being dropped.
     control: Option<CaptureControl<Handler, RecordError>>,
+    nudge: Option<Mutex<Nudge>>,
 }
 
 impl Source {
@@ -132,7 +176,10 @@ impl Source {
             let on = unsafe { MonitorFromWindow(HWND(window as *mut _), MONITOR_DEFAULTTONEAREST) };
             let source = Self::capture(Window::from_raw_hwnd(window as *mut _), Target::Window, hdr::white(on.0 as isize), cursor);
             match source {
-                Ok(source) => return Ok(source),
+                Ok(mut source) => {
+                    source.nudge = Some(Mutex::new(Nudge::new(HWND(window as *mut _))));
+                    return Ok(source);
+                }
                 Err(e) => log(&format!("window not captured, recording its place: {e}")),
             }
         }
@@ -177,7 +224,7 @@ impl Source {
         loop {
             let first = shared.gpu.lock().unwrap().clone();
             if let Some((device, _)) = first {
-                return Ok(Self { device, shared, control: Some(control) });
+                return Ok(Self { device, shared, control: Some(control), nudge: None });
             }
             if began.elapsed() > Duration::from_secs(3) || shared.lost.load(Ordering::SeqCst) || control.is_finished() {
                 let _ = control.stop();
@@ -196,6 +243,10 @@ impl Source {
     pub fn check(&self) -> Res<()> {
         if self.shared.lost.load(Ordering::SeqCst) || self.control.as_ref().is_none_or(|c| c.is_finished()) {
             return Err("what was recorded is gone or changed".into());
+        }
+        if let Some(n) = &self.nudge {
+            let picture = self.shared.gpu.lock().unwrap().as_ref().map_or((0, 0), |(_, t)| size(t));
+            n.lock().unwrap().check(picture);
         }
         Ok(())
     }

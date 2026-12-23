@@ -1,6 +1,7 @@
 [package]
 name = "fastscreen"
 version = "1.4.0"
+license = "MIT"
 edition = "2024"
 description = "Region screenshots and screen recording"
 publish = false

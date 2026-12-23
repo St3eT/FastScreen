@@ -34,14 +34,11 @@ jobs:
           gh release create $env:TAG $exe --verify-tag --title "FastScreen $env:TAG" --notes-file notes.md
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
 
-  # The version for Windows is out even when one of these fails.
-  previews:
+  # The version for Windows is out even when this fails.
+  # Mac is missing until the program has been tried there.
+  preview:
     needs: release
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-24.04, macos-15-intel]
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v5
       - name: Build

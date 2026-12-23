@@ -9,6 +9,7 @@ use crate::hotkey::{is_usable, label_of};
 use crate::i18n::t;
 use crate::settings::Hotkey;
 
+pub const VK_BACK: u32 = kb::VK_BACK.0 as u32;
 pub const VK_TAB: u32 = kb::VK_TAB.0 as u32;
 pub const VK_SPACE: u32 = kb::VK_SPACE.0 as u32;
 pub const VK_RETURN: u32 = kb::VK_RETURN.0 as u32;
@@ -37,6 +38,7 @@ pub mod icons {
     pub const DELETE: char = '\u{E74D}';
     pub const DOWN: char = '\u{E70D}';
     pub const CHECK: char = '\u{E73E}';
+    pub const UNDO: char = '\u{E7A7}';
     pub const RECORD: char = '\u{E7C8}';
 }
 
@@ -57,6 +59,8 @@ pub struct Input {
     pub down: bool,
     pub right_pressed: bool,
     pub key: Option<Key>,
+    /// A typed character, after the key that made it.
+    pub typed: Option<char>,
     pub timer: bool,
 }
 

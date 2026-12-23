@@ -22,6 +22,9 @@ const SIZE: (f32, f32) = (560.0, 400.0);
 pub struct Draft {
     pub settings: Settings,
     pub autostart: bool,
+    /// Values when the window opened, to tell what was changed in it.
+    pub opened_with: Settings,
+    pub autostart_before: bool,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -40,7 +43,7 @@ struct SettingsView {
 }
 
 pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo) -> windows::core::Result<(Window, Rc<RefCell<Draft>>)> {
-    let draft = Rc::new(RefCell::new(Draft { settings: settings.clone(), autostart }));
+    let draft = Rc::new(RefCell::new(Draft { settings: settings.clone(), autostart, opened_with: settings.clone(), autostart_before: autostart }));
     let (w, h) = ((SIZE.0 * monitor.scale) as i32, (SIZE.1 * monitor.scale) as i32);
     let m = monitor.rect;
     let place = Rect { x: m.x + (m.w - w) / 2, y: m.y + (m.h - h) / 2, w, h };

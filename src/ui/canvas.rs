@@ -5,12 +5,14 @@ use std::mem::ManuallyDrop;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
-use windows::core::{Result, w};
+use windows::Win32::Graphics::Gdi::*;
+use windows::core::{Interface, Result, w};
+use windows_numerics::{Matrix3x2, Vector2};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct R {
@@ -115,7 +117,9 @@ pub fn measure(text: &str, font: Font, size: f32, width: Option<f32>) -> (f32, f
 }
 
 pub struct Canvas {
-    target: ID2D1HwndRenderTarget,
+    target: ID2D1RenderTarget,
+    /// The same target when it is a window.
+    window: Option<ID2D1HwndRenderTarget>,
     brush: ID2D1SolidColorBrush,
 }
 
@@ -124,30 +128,86 @@ fn color(rgb: u32, alpha: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r: part(16), g: part(8), b: part(0), a: alpha }
 }
 
+fn factory() -> Result<ID2D1Factory> {
+    thread_local! {
+        // Never released: doing so while the thread ends upsets the graphics driver.
+        static FACTORY: ManuallyDrop<Result<ID2D1Factory>> = ManuallyDrop::new(unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) });
+    }
+    FACTORY.with(|f| (**f).clone())
+}
+
+fn properties() -> D2D1_RENDER_TARGET_PROPERTIES {
+    let pixel = D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE };
+    D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: pixel, dpiX: 96.0, dpiY: 96.0, ..Default::default() }
+}
+
+/// Draws over top-down BGRA pixels, which become opaque.
+pub fn paint_over(width: u32, height: u32, bgra: &mut [u8], draw: impl FnOnce(&Canvas)) -> Result<()> {
+    unsafe {
+        let header = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: width as i32,
+            biHeight: -(height as i32),
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        };
+        let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+        let dc = CreateCompatibleDC(None);
+        let mut bits = std::ptr::null_mut();
+        let result = CreateDIBSection(None, &info, DIB_RGB_COLORS, &mut bits, None, 0).and_then(|bitmap| {
+            let old = SelectObject(dc, bitmap.into());
+            let pixels = std::slice::from_raw_parts_mut(bits.cast::<u8>(), bgra.len());
+            pixels.copy_from_slice(bgra);
+            let go = || {
+                let target = factory()?.CreateDCRenderTarget(&properties())?;
+                target.BindDC(dc, &RECT { left: 0, top: 0, right: width as i32, bottom: height as i32 })?;
+                let canvas = Canvas::on(target.cast()?, None)?;
+                canvas.begin();
+                draw(&canvas);
+                canvas.end()
+            };
+            let done: Result<()> = go();
+            let _ = GdiFlush();
+            if done.is_ok() {
+                bgra.copy_from_slice(pixels);
+                bgra.iter_mut().skip(3).step_by(4).for_each(|a| *a = 255);
+            }
+            SelectObject(dc, old);
+            let _ = DeleteObject(bitmap.into());
+            done
+        });
+        let _ = DeleteDC(dc);
+        result
+    }
+}
+
 impl Canvas {
     pub fn new(hwnd: HWND, width: u32, height: u32) -> Result<Self> {
-        thread_local! {
-            // Never released: doing so while the thread ends upsets the graphics driver.
-            static FACTORY: ManuallyDrop<Result<ID2D1Factory>> = ManuallyDrop::new(unsafe { D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None) });
-        }
-        let pixel = D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_IGNORE };
-        let properties = D2D1_RENDER_TARGET_PROPERTIES { pixelFormat: pixel, dpiX: 96.0, dpiY: 96.0, ..Default::default() };
         let window = D2D1_HWND_RENDER_TARGET_PROPERTIES {
             hwnd,
             pixelSize: D2D_SIZE_U { width, height },
             presentOptions: D2D1_PRESENT_OPTIONS_IMMEDIATELY,
         };
         unsafe {
-            let target = FACTORY.with(|f| (**f).clone())?.CreateHwndRenderTarget(&properties, &window)?;
+            let target = factory()?.CreateHwndRenderTarget(&properties(), &window)?;
+            Self::on(target.cast()?, Some(target))
+        }
+    }
+
+    fn on(target: ID2D1RenderTarget, window: Option<ID2D1HwndRenderTarget>) -> Result<Self> {
+        unsafe {
             target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
             let brush = target.CreateSolidColorBrush(&color(0, 1.0), None)?;
-            Ok(Self { target, brush })
+            Ok(Self { target, window, brush })
         }
     }
 
     pub fn resize(&self, width: u32, height: u32) {
-        unsafe {
-            let _ = self.target.Resize(&D2D_SIZE_U { width, height });
+        if let Some(w) = &self.window {
+            unsafe {
+                let _ = w.Resize(&D2D_SIZE_U { width, height });
+            }
         }
     }
 
@@ -177,6 +237,37 @@ impl Canvas {
     pub fn stroke_round(&self, r: R, radius: f32, width: f32, rgb: u32) {
         let rr = D2D1_ROUNDED_RECT { rect: r.inset(width / 2.0).d2d(), radiusX: radius, radiusY: radius };
         unsafe { self.target.DrawRoundedRectangle(&rr, self.paint(rgb, 1.0), width, None) }
+    }
+
+    /// Moves everything drawn from now on.
+    pub fn shift(&self, x: f32, y: f32) {
+        unsafe { self.target.SetTransform(&Matrix3x2::translation(x, y)) }
+    }
+
+    /// Limits drawing to `r` until [`Canvas::unclip`].
+    pub fn clip(&self, r: R) {
+        unsafe { self.target.PushAxisAlignedClip(&r.d2d(), D2D1_ANTIALIAS_MODE_ALIASED) }
+    }
+
+    pub fn unclip(&self) {
+        unsafe { self.target.PopAxisAlignedClip() }
+    }
+
+    pub fn polygon(&self, points: &[(f32, f32)], rgb: u32) {
+        let point = |p: &(f32, f32)| Vector2 { X: p.0, Y: p.1 };
+        let go = || -> Result<()> {
+            unsafe {
+                let shape = factory()?.CreatePathGeometry()?;
+                let sink = shape.Open()?;
+                sink.BeginFigure(point(&points[0]), D2D1_FIGURE_BEGIN_FILLED);
+                sink.AddLines(&points[1..].iter().map(point).collect::<Vec<_>>());
+                sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                sink.Close()?;
+                self.target.FillGeometry(&shape, self.paint(rgb, 1.0), None);
+            }
+            Ok(())
+        };
+        let _ = go();
     }
 
     /// One line, centred vertically, shortened with an ellipsis.

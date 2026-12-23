@@ -69,6 +69,8 @@ pub struct Settings {
     pub image_dir: Option<PathBuf>,
     pub video_dir: Option<PathBuf>,
     pub record: RecordOptions,
+    /// Which of the drawing colours was used last.
+    pub draw_color: usize,
     pub first_run_done: bool,
 }
 
@@ -83,8 +85,28 @@ impl Default for Settings {
             image_dir: None,
             video_dir: None,
             record: RecordOptions::default(),
+            draw_color: 0,
             first_run_done: false,
         }
+    }
+}
+
+impl Settings {
+    /// These settings with only the values that differ between `before` and `after`.
+    pub fn with_changes(&self, before: &Settings, after: &Settings) -> Settings {
+        let mut s = self.clone();
+        macro_rules! apply {
+            ($($($field:ident).+),* $(,)?) => {
+                $(if before.$($field).+ != after.$($field).+ {
+                    s.$($field).+ = after.$($field).+.clone();
+                })*
+            };
+        }
+        apply!(
+            language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, first_run_done,
+            record.quality, record.fps, record.system_audio, record.microphone, record.cursor, record.countdown,
+        );
+        s
     }
 }
 
@@ -129,6 +151,7 @@ pub fn load(path: &Path) -> Settings {
             cursor: flag(rec, "cursor", d.record.cursor),
             countdown: if int(rec, "countdown") == Some(3) { 3 } else { 0 },
         },
+        draw_color: int(&t, "draw_color").filter(|c| (0..6).contains(c)).unwrap_or(0) as usize,
         first_run_done: flag(&t, "first_run_done", false),
     }
 }
@@ -154,6 +177,7 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
     if let Some(p) = &s.video_dir {
         put("video_dir", dir(p));
     }
+    put("draw_color", (s.draw_color as i64).into());
     put("first_run_done", s.first_run_done.into());
 
     let mut rec = Table::new();
@@ -210,12 +234,30 @@ mod tests {
 
     #[test]
     fn nonsense_values_are_repaired_and_the_rest_survives() {
-        let t = Temp::new("nonsense", Some("theme = \"dark\"\njpeg_quality = 500\nimage_format = 7\n[record]\nfps = 7\ncountdown = 9\ncursor = false\nquality = \"high\"\n"));
+        let t = Temp::new("nonsense", Some("theme = \"dark\"\njpeg_quality = 500\ndraw_color = 9\nimage_format = 7\n[record]\nfps = 7\ncountdown = 9\ncursor = false\nquality = \"high\"\n"));
         let s = load(&t.file());
         assert_eq!((s.theme, s.jpeg_quality, s.image_format), (ThemeChoice::Dark, 100, ImageFormat::Png));
+        assert_eq!(s.draw_color, 0);
         assert_eq!((s.record.fps, s.record.countdown, s.record.cursor, s.record.quality), (30, 0, false, Quality::High));
         let t = Temp::new("zero", Some("jpeg_quality = 0"));
         assert_eq!(load(&t.file()).jpeg_quality, 1);
+    }
+
+    #[test]
+    fn only_what_changed_in_the_window_is_applied() {
+        let before = Settings::default();
+        // Meanwhile changed elsewhere.
+        let mut current = before.clone();
+        current.language = Some("de".into());
+        current.record.fps = 60;
+        current.draw_color = 3;
+        // Changed in the window.
+        let mut after = before.clone();
+        after.jpeg_quality = 50;
+        after.record.cursor = false;
+        let s = current.with_changes(&before, &after);
+        assert_eq!((s.language.as_deref(), s.record.fps, s.draw_color), (Some("de"), 60, 3));
+        assert_eq!((s.jpeg_quality, s.record.cursor), (50, false));
     }
 
     #[test]
@@ -238,6 +280,7 @@ mod tests {
             image_dir: Some(r"C:\Moje složka".into()),
             video_dir: Some(r"D:\v".into()),
             record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), cursor: false, countdown: 3 },
+            draw_color: 4,
             first_run_done: true,
         };
         let nested = t.0.join("new").join("settings.toml");

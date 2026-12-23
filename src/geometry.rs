@@ -79,6 +79,28 @@ pub fn toolbar_position(sel: Rect, bar: (i32, i32), monitor: Rect) -> (i32, i32)
     (x, y)
 }
 
+/// Top-left corner of the drawing tools: right of the selection, else left, else inside.
+/// Never over `bar`, the toolbar.
+pub fn tools_position(sel: Rect, tools: (i32, i32), bar: Rect, monitor: Rect) -> (i32, i32) {
+    let (w, h) = tools;
+    let y = sel.y.min(monitor.bottom() - h - MARGIN).max(monitor.y + MARGIN);
+    let place = |x: i32, y: i32| Rect { x, y, w, h };
+    let apart = |a: Rect, b: Rect| a.right() <= b.x || a.x >= b.right() || a.bottom() <= b.y || a.y >= b.bottom();
+    let inside = (sel.right() - w - MARGIN).min(monitor.right() - w - MARGIN).max(monitor.x + MARGIN);
+    let above = (bar.y - h - MARGIN).max(monitor.y + MARGIN);
+    [
+        place(sel.right() + MARGIN, y),
+        place(sel.x - w - MARGIN, y),
+        place(inside, y),
+        place(inside, above),
+        place(bar.x - w - MARGIN, y),
+        place(bar.right() + MARGIN, y),
+    ]
+    .into_iter()
+    .find(|r| monitor.encloses(*r) && apart(*r, bar))
+    .map_or((inside, y), |r| (r.x, r.y))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +109,32 @@ mod tests {
 
     fn r(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn tools_never_cover_the_toolbar_or_leave_the_monitor() {
+        let (tools, bar) = ((44, 236), (366, 44));
+        for m in MONS {
+            for sel in [
+                r(500, 300, 600, 400),
+                r(0, 0, m.w, m.h),
+                r(0, 0, 40, 40),
+                r(m.w - 40, m.h - 40, 40, 40),
+                r(m.w - 700, 100, 700, m.h - 100),
+                r(0, 500, m.w, 60),
+            ] {
+                let sel = Rect { x: sel.x + m.x, ..sel };
+                let (x, y) = toolbar_position(sel, bar, m);
+                let bar = r(x, y, bar.0, bar.1);
+                let (x, y) = tools_position(sel, tools, bar, m);
+                let t = r(x, y, tools.0, tools.1);
+                assert!(m.encloses(t), "{sel:?} {t:?}");
+                assert!(t.right() <= bar.x || t.x >= bar.right() || t.bottom() <= bar.y || t.y >= bar.bottom(), "{sel:?} {t:?} {bar:?}");
+            }
+        }
+        // Normally right next to the selection.
+        let sel = r(500, 300, 600, 400);
+        assert_eq!(tools_position(sel, tools, r(734, 708, 366, 44), MONS[0]), (1108, 300));
     }
 
     #[test]

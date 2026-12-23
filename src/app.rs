@@ -22,8 +22,9 @@ use crate::geometry::Rect;
 use crate::i18n::{self, Lang, t, tf};
 use crate::log::log;
 use crate::naming::free_path;
+use crate::overlay::drawing::{Shape, paint};
 use crate::recorder::{AudioSource, RecordRequest, Recorder, RecorderEvent};
-use crate::screenshot::{Frozen, save};
+use crate::screenshot::{Frozen, Image, save};
 use crate::settings::{self, Hotkey, ImageFormat, RecordOptions, Settings};
 use crate::settings_window::{self, Draft, Folder};
 use crate::state::{Action, Input, State, step};
@@ -47,8 +48,10 @@ const SPARE_HOTKEY: Hotkey = Hotkey { modifiers: 6, vk: 0x53 };
 pub enum Msg {
     Input(Input),
     Command(Command),
-    Save(Rect),
-    Copy(Rect),
+    /// The area and what was drawn over it.
+    Save(Rect, Vec<Shape>),
+    Copy(Rect, Vec<Shape>),
+    DrawColor(usize),
     Record(Rect, usize),
     Options(RecordOptions),
     Recorder(RecorderEvent),
@@ -237,8 +240,12 @@ impl App {
         match msg {
             Msg::Input(i) => self.input(i),
             Msg::Command(c) => self.command(c),
-            Msg::Save(r) => self.save_picture(r),
-            Msg::Copy(r) => self.copy_picture(r),
+            Msg::Save(r, shapes) => self.save_picture(r, &shapes),
+            Msg::Copy(r, shapes) => self.copy_picture(r, &shapes),
+            Msg::DrawColor(c) => {
+                self.settings.draw_color = c;
+                self.store();
+            }
             Msg::Record(r, monitor) => self.record_clicked(r, monitor),
             Msg::Options(o) => {
                 self.settings.record = o;
@@ -339,7 +346,7 @@ impl App {
         let opened = Frozen::grab().and_then(|p| {
             let p = Rc::new(p);
             self.picture = Some(p.clone());
-            overlay::open(p, &win::monitors(), self.settings.record.clone())
+            overlay::open(p, &win::monitors(), self.settings.record.clone(), self.settings.draw_color)
         });
         match opened {
             Ok(w) => {
@@ -354,12 +361,27 @@ impl App {
         }
     }
 
-    fn save_picture(&mut self, r: Rect) {
-        let Some(picture) = &self.picture else { return };
+    /// The chosen part of the picture with the drawing.
+    fn finished(&mut self, r: Rect, shapes: &[Shape]) -> Option<Image> {
+        let picture = self.picture.as_ref()?;
+        let mut image = picture.crop(r);
+        match paint(&mut image, shapes, (r.x - picture.origin.0, r.y - picture.origin.1)) {
+            Ok(()) => Some(image),
+            // Never hand over a picture without the blurring the user sees.
+            Err(e) => {
+                log(&format!("drawing: {e}"));
+                self.notify(t("save_failed"), &e.message(), None);
+                None
+            }
+        }
+    }
+
+    fn save_picture(&mut self, r: Rect, shapes: &[Shape]) {
+        let Some(image) = self.finished(r, shapes) else { return };
         let format = self.settings.image_format;
         let extension = if format == ImageFormat::Png { "png" } else { "jpg" };
         let path = free_path(&self.image_dir(), win::local_time(), extension);
-        match save(&picture.crop(r), &path, format, self.settings.jpeg_quality) {
+        match save(&image, &path, format, self.settings.jpeg_quality) {
             Ok(()) => {
                 self.input(Input::Cancel);
                 self.notify(t("saved_image"), &path.to_string_lossy(), Some(path.clone()));
@@ -374,9 +396,9 @@ impl App {
         self.notify(t("save_failed"), &tf("save_failed_text", &[("path", &dir)]), None);
     }
 
-    fn copy_picture(&mut self, r: Rect) {
-        let Some(picture) = &self.picture else { return };
-        match clipboard::copy_image(&picture.crop(r)) {
+    fn copy_picture(&mut self, r: Rect, shapes: &[Shape]) {
+        let Some(image) = self.finished(r, shapes) else { return };
+        match clipboard::copy_image(&image) {
             Ok(()) => self.input(Input::Cancel),
             Err(_) => self.notify(t("copy_failed"), t("clipboard_busy"), None),
         }
@@ -579,12 +601,13 @@ impl App {
 
     fn accept_settings(&mut self) {
         let Some((_, draft)) = &self.settings_window else { return };
+        // Language, theme or video options may have changed elsewhere meanwhile.
         let (new, start) = {
             let d = draft.borrow();
-            (d.settings.clone(), d.autostart)
+            (self.settings.with_changes(&d.opened_with, &d.settings), (d.autostart != d.autostart_before).then_some(d.autostart))
         };
         self.settings = new;
-        if start != autostart::is_enabled()
+        if let Some(start) = start
             && let Err(e) = autostart::set(start)
         {
             log(&format!("autostart: {e}"));

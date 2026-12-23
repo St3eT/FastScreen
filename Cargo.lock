@@ -82,6 +82,7 @@ dependencies = [
  "wasapi",
  "windows",
  "windows-capture",
+ "windows-numerics",
  "winresource",
 ]
 

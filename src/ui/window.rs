@@ -45,6 +45,8 @@ struct Host {
     scale: Cell<f32>,
     mouse: Cell<(f32, f32)>,
     pointer: Cell<Pointer>,
+    /// First half of a character that comes in two messages.
+    half: Cell<u16>,
 }
 
 thread_local! {
@@ -102,6 +104,7 @@ impl Window {
                 scale: Cell::new(scale),
                 mouse: Cell::new((-1.0, -1.0)),
                 pointer: Cell::default(),
+                half: Cell::default(),
             });
             let (w, h) = (frame.right - frame.left, frame.bottom - frame.top);
             let hwnd = CreateWindowExW(ex, CLASS, &HSTRING::from(title), style, frame.left, frame.top, w, h, None, None, Some(module()), None)?;
@@ -298,6 +301,16 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
             WM_KEYUP | WM_SYSKEYUP if wp.0 == usize::from(VK_SNAPSHOT.0) => {
                 let key = Key { vk: wp.0 as u32, modifiers: modifiers() };
                 host.run(hwnd, None, Input { key: Some(key), ..Default::default() });
+            }
+            WM_CHAR => {
+                let unit = wp.0 as u16;
+                let first = host.half.replace(0);
+                let units = [first, unit];
+                let units = if first == 0 { &units[1..] } else { &units[..] };
+                match char::decode_utf16(units.iter().copied()).next() {
+                    Some(Ok(c)) => host.run(hwnd, None, Input { typed: Some(c), ..Default::default() }),
+                    _ => host.half.set(unit),
+                }
             }
             WM_KILLFOCUS => {
                 if let Ok(mut s) = host.state.try_borrow_mut() {

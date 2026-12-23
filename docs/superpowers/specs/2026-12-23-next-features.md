@@ -18,4 +18,6 @@ Approved in one go ("do everything proposed"). Windows comes first; Linux and Ma
    the camera on, a chosen window is therefore recorded as an area.
 5. **HDR monitors.** Captured in high precision and brought to the usual range
    by the brightness Windows uses for ordinary content.
-6. **Upload, licence, signature** wait for the owner's decisions.
+6. **Upload: no.** The owner decided on 2026-12-23 that FastScreen uploads
+   nothing. Pictures and videos stay on the computer.
+7. **Licence and signature** wait for the owner's decisions.

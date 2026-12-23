@@ -2,6 +2,12 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.0.0
+
+- The program is now called FastScreen. The file to download is `FastScreen.exe`, and new screenshots and videos are named `FastScreen_…`. Your settings and folders stay the same.
+
+Coming from 0.1.0: quit the old version from its tray menu, delete `fastscreen.exe` and start `FastScreen.exe`. It also takes over starting with Windows.
+
 ## 0.1.0
 
 First version.

@@ -4,7 +4,7 @@
 use crate::geometry::Rect;
 use crate::platform;
 use crate::screenshot::{Frozen, Image};
-use crate::ui::canvas::{Align, Canvas, Font, R, measure, paint_over};
+use crate::ui::canvas::{Align, Canvas, Font, R, UPHILL, measure, paint_over};
 
 /// Red, yellow, green, blue, black, white.
 pub const COLORS: [u32; 6] = [0xE5303A, 0xFFC814, 0x23A84A, 0x1F72E8, 0x000000, 0xFFFFFF];
@@ -28,6 +28,7 @@ pub enum Kind {
     Frame(Rect),
     Text { at: (i32, i32), text: String },
     Blur { area: Rect, blocks: Vec<(Rect, u32)> },
+    Watermark { area: Rect, text: String },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -101,7 +102,7 @@ impl Drawing {
                     *blocks = squares(picture, new, (SQUARE * shape.scale) as i32);
                 }
             }
-            Kind::Text { .. } => {}
+            Kind::Text { .. } | Kind::Watermark { .. } => {}
         }
     }
 
@@ -120,7 +121,7 @@ impl Drawing {
         let visible = self.shapes.last().is_some_and(|s| match &s.kind {
             Kind::Arrow { from, to } => (from.0 - to.0).abs().max((from.1 - to.1).abs()) >= 8,
             Kind::Frame(r) | Kind::Blur { area: r, .. } => r.w >= 4 && r.h >= 4,
-            Kind::Text { text, .. } => !text.trim().is_empty(),
+            Kind::Text { text, .. } | Kind::Watermark { text, .. } => !text.trim().is_empty(),
         });
         if !visible {
             self.shapes.pop();
@@ -207,6 +208,21 @@ pub fn draw(c: &Canvas, shapes: &[Shape], typing: bool) {
             }
             Kind::Frame(r) => c.stroke_round(area(*r), 0.0, line, s.color),
             Kind::Blur { blocks, .. } => blocks.iter().for_each(|(r, color)| c.fill(area(*r), *color, 1.0)),
+            Kind::Watermark { area: a, text } => {
+                let a = area(*a);
+                // A small picture gets smaller text, so that all of it fits.
+                let full = (TEXT_SIZE * s.scale).round();
+                let fits = full * a.w * 0.9 / measure(text, Font::Bold, full, None).0.max(1.0);
+                let size = fits.clamp((full / 2.0).round(), full);
+                let places = copies(a, measure(text, Font::Bold, size, None).0, size);
+                let edge = s.scale.max(1.0);
+                let under: Vec<_> = places.iter().map(|p| (p.0 + edge, p.1 + edge)).collect();
+                c.clip(a);
+                // Light with a dark edge can be seen on every colour.
+                c.uphill(&under, text, size, 0x000000, 0.35);
+                c.uphill(&places, text, size, s.color, 0.45);
+                c.unclip();
+            }
             Kind::Text { at, text } => {
                 let size = (TEXT_SIZE * s.scale).round();
                 let (w, h) = measure(text, Font::Bold, size, None);
@@ -220,6 +236,33 @@ pub fn draw(c: &Canvas, shapes: &[Shape], typing: bool) {
             }
         }
     }
+}
+
+/// Middles of the texts `width` wide that cover `a`. One is in its middle.
+fn copies(a: R, width: f32, size: f32) -> Vec<(f32, f32)> {
+    let (step, row) = (width + 3.0 * size, 5.0 * size);
+    let (sin, cos) = UPHILL.sin_cos();
+    let reach = a.w.hypot(a.h) / 2.0 + width / 2.0;
+    let (across, down) = ((reach / step) as i32 + 1, (reach / row) as i32 + 1);
+    let mut out = Vec::new();
+    for j in -down..=down {
+        for i in -across..=across {
+            // Every other row is moved by half a step, like bricks.
+            let along = (i as f32 + (j & 1) as f32 / 2.0) * step;
+            let side = j as f32 * row;
+            let p = (a.x + a.w / 2.0 + along * cos - side * sin, a.y + a.h / 2.0 + along * sin + side * cos);
+            let near = width / 2.0 + size;
+            if R::new(a.x - near, a.y - near, a.w + 2.0 * near, a.h + 2.0 * near).contains(p) {
+                out.push(p);
+            }
+        }
+    }
+    out
+}
+
+/// `text` repeated over the whole `area`.
+pub fn watermark(area: Rect, text: &str, scale: f32) -> Shape {
+    Shape { kind: Kind::Watermark { area, text: text.to_owned() }, color: 0xFFFFFF, scale }
 }
 
 /// Draws into `image`, whose top-left corner is at `origin` of the picture.
@@ -331,6 +374,65 @@ mod tests {
         assert_eq!(at(40, 40), [255; 4], "inside the frame");
         assert_eq!(at(2, 2), [255; 4], "outside");
         assert_eq!(at(140, 70), [0, 0, 0, 255], "black half");
+    }
+
+    /// Paints a watermark over a flat colour. True where a pixel changed.
+    fn marked(value: u8, (w, h): (i32, i32), mark: Rect, text: &str) -> Vec<bool> {
+        let bgra = [value, value, value, 255].repeat((w * h) as usize);
+        let mut image = Image { w: w as u32, h: h as u32, bgra };
+        // The picture starts at (50, 40) of the screen.
+        let mark = Rect { x: mark.x + 50, y: mark.y + 40, ..mark };
+        paint(&mut image, &[watermark(mark, text, 1.0)], (50, 40)).unwrap();
+        image.bgra.as_chunks::<4>().0.iter().map(|p| p[0].abs_diff(value) > 12).collect()
+    }
+
+    fn count(changed: &[bool], width: i32, r: Rect) -> usize {
+        (r.y..r.bottom()).flat_map(|y| (r.x..r.right()).map(move |x| (y * width + x) as usize)).filter(|i| changed[*i]).count()
+    }
+
+    #[test]
+    fn watermark_is_everywhere_on_every_colour() {
+        let (w, h) = (1200, 800);
+        for value in [0, 128, 255] {
+            let changed = marked(value, (w, h), Rect { x: 0, y: 0, w, h }, "Petr Novák");
+            for (x, y) in (0..w / 200).flat_map(|x| (0..h / 200).map(move |y| (x * 200, y * 200))) {
+                let n = count(&changed, w, Rect { x, y, w: 200, h: 200 });
+                assert!(n > 150, "{value}: only {n} pixels at {x}, {y}");
+            }
+            // The picture under it stays readable.
+            assert!(count(&changed, w, Rect { x: 0, y: 0, w, h }) < (w * h / 5) as usize);
+        }
+    }
+
+    #[test]
+    fn watermark_keeps_to_its_area() {
+        let (w, h) = (600, 400);
+        let mark = Rect { x: 100, y: 100, w: 300, h: 200 };
+        let changed = marked(128, (w, h), mark, "Petr Novák");
+        let inside = count(&changed, w, mark);
+        assert!(inside > 300);
+        assert_eq!(count(&changed, w, Rect { x: 0, y: 0, w, h }), inside);
+    }
+
+    #[test]
+    fn small_picture_has_the_whole_watermark() {
+        let (w, h) = (90, 60);
+        let changed = marked(128, (w, h), Rect { x: 0, y: 0, w, h }, "Petr Novák");
+        // From one side to the other, but not cut off.
+        let column = |x| count(&changed, w, Rect { x, y: 0, w: 1, h }) > 0;
+        let (first, last) = ((0..w).find(|x| column(*x)).unwrap(), (0..w).rfind(|x| column(*x)).unwrap());
+        assert!(first < 25 && last > 65, "{first} {last}");
+    }
+
+    #[test]
+    fn watermark_goes_uphill() {
+        let (w, h) = (90, 60);
+        let changed = marked(128, (w, h), Rect { x: 0, y: 0, w, h }, "MMMMMM");
+        let middle = |left: i32| {
+            let rows: Vec<i32> = (0..h).filter(|y| count(&changed, w, Rect { x: left, y: *y, w: 15, h: 1 }) > 0).collect();
+            rows.iter().sum::<i32>() / rows.len().max(1) as i32
+        };
+        assert!(middle(20) > middle(55) + 5, "{} {}", middle(20), middle(55));
     }
 
     #[test]

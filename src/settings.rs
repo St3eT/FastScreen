@@ -72,6 +72,9 @@ pub struct Settings {
     pub record: RecordOptions,
     /// Which of the drawing colours was used last.
     pub draw_color: usize,
+    /// Text repeated over every picture.
+    pub watermark: bool,
+    pub watermark_text: String,
     /// Look for new versions on GitHub and download them.
     pub updates: bool,
     pub first_run_done: bool,
@@ -89,6 +92,8 @@ impl Default for Settings {
             video_dir: None,
             record: RecordOptions::default(),
             draw_color: 0,
+            watermark: false,
+            watermark_text: String::new(),
             updates: true,
             first_run_done: false,
         }
@@ -107,7 +112,7 @@ impl Settings {
             };
         }
         apply!(
-            language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, updates, first_run_done,
+            language, theme, hotkey, image_format, jpeg_quality, image_dir, video_dir, draw_color, watermark, watermark_text, updates, first_run_done,
             record.quality, record.fps, record.system_audio, record.microphone, record.cursor, record.countdown,
         );
         s
@@ -156,6 +161,8 @@ pub fn load(path: &Path) -> Settings {
             countdown: if int(rec, "countdown") == Some(3) { 3 } else { 0 },
         },
         draw_color: int(&t, "draw_color").filter(|c| (0..6).contains(c)).unwrap_or(0) as usize,
+        watermark: flag(&t, "watermark", false),
+        watermark_text: text(&t, "watermark_text").unwrap_or_default(),
         updates: flag(&t, "updates", d.updates),
         first_run_done: flag(&t, "first_run_done", false),
     }
@@ -183,6 +190,8 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
         put("video_dir", dir(p));
     }
     put("draw_color", (s.draw_color as i64).into());
+    put("watermark", s.watermark.into());
+    put("watermark_text", s.watermark_text.clone().into());
     put("updates", s.updates.into());
     put("first_run_done", s.first_run_done.into());
 
@@ -235,7 +244,7 @@ mod tests {
         assert_eq!(s.hotkey, Hotkey::default());
         assert_eq!((s.image_format, s.jpeg_quality, s.theme), (ImageFormat::Png, 90, ThemeChoice::System));
         assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0 });
-        assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done && s.updates);
+        assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done && s.updates && !s.watermark);
     }
 
     #[test]
@@ -257,13 +266,14 @@ mod tests {
         current.language = Some("de".into());
         current.record.fps = 60;
         current.draw_color = 3;
+        current.watermark = true;
         // Changed in the window.
         let mut after = before.clone();
         after.jpeg_quality = 50;
         after.record.cursor = false;
         let s = current.with_changes(&before, &after);
         assert_eq!((s.language.as_deref(), s.record.fps, s.draw_color), (Some("de"), 60, 3));
-        assert_eq!((s.jpeg_quality, s.record.cursor), (50, false));
+        assert_eq!((s.jpeg_quality, s.record.cursor, s.watermark), (50, false, true));
     }
 
     #[test]
@@ -287,6 +297,8 @@ mod tests {
             video_dir: Some(r"D:\v".into()),
             record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), cursor: false, countdown: 3 },
             draw_color: 4,
+            watermark: true,
+            watermark_text: "Pro: Žofie \"Ž\"".into(),
             updates: false,
             first_run_done: true,
         };

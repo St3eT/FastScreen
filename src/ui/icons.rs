@@ -16,6 +16,7 @@ pub enum Icon {
     Check,
     Undo,
     Record,
+    Watermark,
 }
 
 type Point = (f32, f32);
@@ -87,6 +88,12 @@ pub fn draw(c: &Canvas, icon: Icon, r: R, size: f32, rgb: u32) {
         Icon::Record => {
             outline(&arc((8.0, 8.0), 6.5, 0.0, 1.0, 49).collect::<Vec<_>>());
             fill(&arc((8.0, 8.0), 4.0, 0.0, 1.0, 33).collect::<Vec<_>>());
+        }
+        Icon::Watermark => {
+            outline(&[(1.5, 1.5), (14.5, 1.5), (14.5, 14.5), (1.5, 14.5)]);
+            thick(&[(4.0, 8.0), (8.0, 4.0)], false, 1.6);
+            thick(&[(4.0, 12.0), (12.0, 4.0)], false, 1.6);
+            thick(&[(8.0, 12.0), (12.0, 8.0)], false, 1.6);
         }
     }
 }

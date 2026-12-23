@@ -5,11 +5,11 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use cosmic_text::{Attrs, Buffer, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, LayoutGlyph, Metrics, Shaping, SwashCache, SwashContent, Weight, Wrap};
+use cosmic_text::{Attrs, Buffer, Command, Ellipsize, EllipsizeHeightLimit, Family, FontSystem, LayoutGlyph, Metrics, Shaping, SwashCache, SwashContent, Weight, Wrap};
 use tiny_skia::{FillRule, LineCap, LineJoin, Mask, Path, PathBuilder, Stroke, Transform};
 
 use crate::platform::Result;
-use crate::ui::canvas::{Align, Font, R};
+use crate::ui::canvas::{Align, Font, R, UPHILL};
 
 /// Fonts of the systems, the first one present is used.
 const FAMILIES: [&str; 8] = ["Segoe UI", "Adwaita Sans", "Cantarell", "Ubuntu Sans", "Ubuntu", "Noto Sans", "DejaVu Sans", "Helvetica Neue"];
@@ -155,7 +155,9 @@ impl Pixels {
     /// The part of `a` that may be drawn to.
     fn visible(&self, a: Area) -> Area {
         let all = Area { left: 0, top: 0, right: self.width as i32, bottom: self.height as i32 };
-        self.clips.iter().fold(a.within(all), |a, c| a.within(*c))
+        let a = self.clips.iter().fold(a.within(all), |a, c| a.within(*c));
+        // An empty area may lie outside, where there are no rows to take.
+        if a.is_empty() { Area { left: 0, top: 0, right: 0, bottom: 0 } } else { a }
     }
 
     fn row(&mut self, y: i32, left: i32, right: i32) -> &mut [[u8; 4]] {
@@ -424,6 +426,58 @@ impl Canvas {
         p.clips.pop();
     }
 
+    /// The text turned by [`UPHILL`], with its middle at each of `places`.
+    pub fn uphill(&self, places: &[(f32, f32)], text: &str, size: f32, rgb: u32, alpha: f32) {
+        let mut b = PathBuilder::new();
+        TEXTS.with_borrow_mut(|t| {
+            let l = t.layout(text, Font::Bold, size, None, false);
+            let Some((width, glyphs)) = l.lines.first() else { return };
+            let (sin, cos) = UPHILL.sin_cos();
+            for g in glyphs {
+                let (left, base) = (g.x + g.x_offset * size - width / 2.0, l.ascent - l.line_height / 2.0 - g.y_offset * size);
+                let key = g.physical((0.0, 0.0), 1.0).cache_key;
+                // Outlines go up from the line the letters stand on.
+                let p = |x: f32, y: f32| {
+                    let (x, y) = (left + x, base - y);
+                    (x * cos - y * sin, x * sin + y * cos)
+                };
+                for c in t.glyphs.get_outline_commands(&mut t.fonts, key).unwrap_or_default() {
+                    match *c {
+                        Command::MoveTo(a) => {
+                            let a = p(a.x, a.y);
+                            b.move_to(a.0, a.1);
+                        }
+                        Command::LineTo(a) => {
+                            let a = p(a.x, a.y);
+                            b.line_to(a.0, a.1);
+                        }
+                        Command::QuadTo(a, z) => {
+                            let (a, z) = (p(a.x, a.y), p(z.x, z.y));
+                            b.quad_to(a.0, a.1, z.0, z.1);
+                        }
+                        Command::CurveTo(a, c, z) => {
+                            let (a, c, z) = (p(a.x, a.y), p(c.x, c.y), p(z.x, z.y));
+                            b.cubic_to(a.0, a.1, c.0, c.1, z.0, z.1);
+                        }
+                        Command::Close => b.close(),
+                    }
+                }
+            }
+        });
+        let Some(path) = b.finish() else { return };
+        // Drawn once, then only copied.
+        let around = Area::of(R::new(path.bounds().x(), path.bounds().y(), path.bounds().width(), path.bounds().height()));
+        let (w, h) = ((around.right - around.left) as u32, (around.bottom - around.top) as u32);
+        let Some(mut mask) = Mask::new(w, h) else { return };
+        mask.fill_path(&path, FillRule::Winding, true, Transform::from_translate(-around.left as f32, -around.top as f32));
+        let mut pixels = self.pixels.borrow_mut();
+        for (x, y) in places {
+            let at = pixels.shifted(R::new(*x, *y, 0.0, 0.0));
+            let (x, y) = (at.x.round() as i32 + around.left, at.y.round() as i32 + around.top);
+            pixels.stamp(x, y, w, rgb, mask.data(), |cover| (f32::from(cover) * alpha) as u8);
+        }
+    }
+
     /// Prepares top-down BGRA pixels for drawing.
     pub fn bitmap(&self, width: u32, height: u32, bgra: &[u8]) -> Result<Bitmap> {
         Ok(Bitmap { width, height, bgra: bgra.to_vec() })
@@ -541,6 +595,18 @@ mod tests {
     }
 
     #[test]
+    fn shapes_beside_the_last_row_are_harmless() {
+        for beside in [R::new(60.0, 30.0, 9.0, 20.0), R::new(-60.0, 30.0, 9.0, 20.0), R::new(5.0, 90.0, 9.0, 20.0)] {
+            let p = picture(|c| {
+                c.fill(beside, 0xFFFFFF, 1.0);
+                c.fill_round(beside, 3.0, 0xFFFFFF);
+                c.text(beside, "text", Font::Text, 13.0, Align::Left, 0xFFFFFF);
+            });
+            assert_eq!(extent(&p), None);
+        }
+    }
+
+    #[test]
     fn frame_is_drawn_inside_and_moves_with_the_picture() {
         let p = picture(|c| {
             c.shift(-5.0, 2.0);
@@ -575,7 +641,7 @@ mod tests {
     #[test]
     fn icons_fill_their_square_and_nothing_more() {
         use Icon::*;
-        for icon in [Save, Copy, Settings, Close, Pause, Play, Stop, Delete, Down, Check, Undo, Record] {
+        for icon in [Save, Copy, Settings, Close, Pause, Play, Stop, Delete, Down, Check, Undo, Record, Watermark] {
             for size in [10.0, 16.0, 24.0, 32.0] {
                 let p = picture(|c| icons::draw(c, icon, ALL, size, 0xFFFFFF));
                 let (l, t, r, b) = extent(&p).unwrap();

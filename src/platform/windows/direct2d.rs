@@ -15,7 +15,7 @@ use windows::core::{Interface, Result, w};
 use windows_numerics::{Matrix3x2, Vector2};
 
 use super::shell::main_window;
-use crate::ui::canvas::{Align, Font, R};
+use crate::ui::canvas::{Align, Font, R, UPHILL};
 
 /// A picture uploaded for drawing.
 pub type Bitmap = ID2D1Bitmap;
@@ -277,6 +277,27 @@ impl Canvas {
         let wide: Vec<u16> = text.encode_utf16().collect();
         unsafe {
             self.target.DrawText(&wide, &f, &d2d(r), self.paint(rgb, 1.0), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+        }
+    }
+
+    /// The text turned by [`UPHILL`], with its middle at each of `places`.
+    pub fn uphill(&self, places: &[(f32, f32)], text: &str, size: f32, rgb: u32, alpha: f32) {
+        let Ok(f) = format(Font::Bold, size, Align::Center, false) else { return };
+        let wide: Vec<u16> = text.encode_utf16().collect();
+        let (w, h) = measure(text, Font::Bold, size, None);
+        // Wider than the text, so it is never shortened.
+        let r = d2d(R::new(-w / 2.0 - size, -h / 2.0, w + 2.0 * size, h));
+        let (sin, cos) = UPHILL.sin_cos();
+        let mut before = Matrix3x2::default();
+        unsafe {
+            self.target.GetTransform(&mut before);
+            let brush = self.paint(rgb, alpha);
+            for (x, y) in places {
+                let turned = Matrix3x2 { M11: cos, M12: sin, M21: -sin, M22: cos, M31: x + before.M31, M32: y + before.M32 };
+                self.target.SetTransform(&turned);
+                self.target.DrawText(&wide, &f, &r, brush, D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+            }
+            self.target.SetTransform(&before);
         }
     }
 

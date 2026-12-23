@@ -2,6 +2,9 @@
 
 pub use crate::platform::canvas::{Bitmap, Canvas, measure, paint_over};
 
+/// Angle of a watermark in radians.
+pub const UPHILL: f32 = -std::f32::consts::FRAC_PI_6;
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct R {
     pub x: f32,

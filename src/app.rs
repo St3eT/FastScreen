@@ -41,6 +41,7 @@ pub enum Msg {
     Save(Rect, Vec<Shape>),
     Copy(Rect, Vec<Shape>),
     DrawColor(usize),
+    Watermark(bool, String),
     Record(Rect, usize),
     Options(RecordOptions),
     Recorder(RecorderEvent),
@@ -240,6 +241,11 @@ impl App {
                 self.settings.draw_color = c;
                 self.store();
             }
+            Msg::Watermark(on, text) => {
+                self.settings.watermark = on;
+                self.settings.watermark_text = text;
+                self.store();
+            }
             Msg::Record(r, monitor) => self.record_clicked(r, monitor),
             Msg::Options(o) => {
                 self.settings.record = o;
@@ -354,7 +360,7 @@ impl App {
         let opened = system::grab().and_then(|p| {
             let p = Rc::new(p);
             self.picture = Some(p.clone());
-            overlay::open(p, &system::monitors(), self.settings.record.clone(), self.settings.draw_color)
+            overlay::open(p, &system::monitors(), &self.settings)
         });
         match opened {
             Ok(w) => {

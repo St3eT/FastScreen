@@ -8,7 +8,9 @@ use std::collections::HashMap;
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
 use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dxgi::IDXGISurface;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::core::{Interface, Result, w};
@@ -116,6 +118,12 @@ fn properties() -> D2D1_RENDER_TARGET_PROPERTIES {
 
 pub(super) fn for_window(hwnd: HWND, width: u32, height: u32) -> Result<Canvas> {
     Canvas::new(hwnd, width, height)
+}
+
+/// Draws over a picture on the graphics card.
+pub(super) fn for_texture(texture: &ID3D11Texture2D) -> Result<Canvas> {
+    let surface: IDXGISurface = texture.cast()?;
+    Canvas::on(unsafe { factory()?.CreateDxgiSurfaceRenderTarget(&surface, &properties()) }?, None)
 }
 
 /// Loads the graphics driver.

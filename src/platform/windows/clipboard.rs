@@ -8,7 +8,7 @@ use std::time::Duration;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::*;
 use windows::Win32::System::Memory::*;
-use windows::Win32::System::Ole::{CF_DIBV5, CF_HDROP};
+use windows::Win32::System::Ole::{CF_DIBV5, CF_HDROP, CF_UNICODETEXT};
 use windows::core::w;
 
 use crate::screenshot::{Image, encode};
@@ -31,6 +31,11 @@ pub fn copy_image(image: &Image) -> Result<(), ClipboardBusy> {
 /// Like Ctrl+C on the file in Explorer.
 pub fn copy_file(path: &Path) -> Result<(), ClipboardBusy> {
     put(&[(u32::from(CF_HDROP.0), file_list(path))])
+}
+
+pub fn copy_text(text: &str) -> Result<(), ClipboardBusy> {
+    let bytes = text.encode_utf16().chain([0]).flat_map(u16::to_le_bytes).collect();
+    put(&[(u32::from(CF_UNICODETEXT.0), bytes)])
 }
 
 fn put(formats: &[(u32, Vec<u8>)]) -> Result<(), ClipboardBusy> {

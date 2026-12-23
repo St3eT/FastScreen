@@ -121,7 +121,7 @@ pub fn write(from: &Path, to: &Path, (start, end): (i64, i64), progress: &Progre
             return Err("stopped".into());
         }
         match finder.at(t)? {
-            (true, Some(shot)) => out.add(&shrink(shot.image()?, size))?,
+            (true, Some(shot)) => out.add(&shrink(&shot.image()?, size))?,
             _ => out.wait(),
         }
         progress.set((t - start) as f32 / (end - start) as f32);

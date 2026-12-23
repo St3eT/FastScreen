@@ -36,6 +36,9 @@ pub struct RecordOptions {
     /// Device id, `None` when the camera is off.
     pub camera: Option<String>,
     pub cursor: bool,
+    /// Paint clicks and shortcuts into the video. Chosen for one recording and
+    /// never saved, so that it is not left on by mistake.
+    pub presses: bool,
     /// Seconds, 0 or 3.
     pub countdown: u32,
     /// Open the editor when the recording is finished.
@@ -44,7 +47,7 @@ pub struct RecordOptions {
 
 impl Default for RecordOptions {
     fn default() -> Self {
-        Self { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, camera: None, cursor: true, countdown: 0, edit: false }
+        Self { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, camera: None, cursor: true, presses: false, countdown: 0, edit: false }
     }
 }
 
@@ -168,6 +171,7 @@ pub fn load(path: &Path) -> Settings {
             microphone: text(rec, "microphone"),
             camera: text(rec, "camera"),
             cursor: flag(rec, "cursor", d.record.cursor),
+            presses: false,
             countdown: if int(rec, "countdown") == Some(3) { 3 } else { 0 },
             edit: flag(rec, "edit", d.record.edit),
         },
@@ -264,7 +268,7 @@ mod tests {
         let s = load(&Temp::new("missing", None).file());
         assert_eq!(s.hotkey, Hotkey::default());
         assert_eq!((s.image_format, s.jpeg_quality, s.theme), (ImageFormat::Png, 90, ThemeChoice::System));
-        assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, camera: None, cursor: true, countdown: 0, edit: false });
+        assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, camera: None, cursor: true, presses: false, countdown: 0, edit: false });
         assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done && s.updates && !s.watermark);
     }
 
@@ -306,6 +310,17 @@ mod tests {
     }
 
     #[test]
+    fn showing_clicks_and_shortcuts_is_never_remembered() {
+        let t = Temp::new("presses", Some("[record]\npresses = true\n"));
+        assert!(!load(&t.file()).record.presses);
+        let mut s = Settings::default();
+        s.record.presses = true;
+        save(&t.file(), &s).unwrap();
+        assert!(!load(&t.file()).record.presses);
+        assert!(!fs::read_to_string(t.file()).unwrap().contains("presses"));
+    }
+
+    #[test]
     fn saved_settings_load_back() {
         let t = Temp::new("roundtrip", None);
         let s = Settings {
@@ -316,7 +331,7 @@ mod tests {
             jpeg_quality: 42,
             image_dir: Some(r"C:\Moje složka".into()),
             video_dir: Some(r"D:\v".into()),
-            record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), camera: Some(r"\\?\usb#1".into()), cursor: false, countdown: 3, edit: true },
+            record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), camera: Some(r"\\?\usb#1".into()), cursor: false, presses: false, countdown: 3, edit: true },
             draw_color: 4,
             draw_size: 2,
             watermark: true,

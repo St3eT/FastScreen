@@ -47,9 +47,9 @@ pub fn fit((w, h): (u32, u32), limit: (u32, u32)) -> (u32, u32) {
 }
 
 /// Every new pixel is the average of those it replaces.
-pub fn shrink(image: Image, (w, h): (u32, u32)) -> Image {
+pub fn shrink(image: &Image, (w, h): (u32, u32)) -> Image {
     if (image.w, image.h) == (w, h) {
-        return image;
+        return Image { w, h, bgra: image.bgra.clone() };
     }
     let edge = |i: u32, from: u32, to: u32| (u64::from(i) * u64::from(from) / u64::from(to)) as usize;
     let mut bgra = Vec::with_capacity((w * h * 4) as usize);
@@ -175,7 +175,7 @@ fn decode(path: &Path, limit: (u32, u32), (shared, changed): &(Mutex<Shared>, Co
             s.wanted.take().unwrap_or_default()
         };
         if let (true, Some(shot)) = finder.at(at)? {
-            let picture = shrink(shot.image()?, size);
+            let picture = shrink(&shot.image()?, size);
             shared.lock().unwrap().picture = Some(picture);
         }
     }
@@ -245,7 +245,7 @@ mod tests {
         // Columns 0, 100, 200 and 40.
         let row: Vec<u8> = [0u8, 100, 200, 40].into_iter().flat_map(|v| [v, v, v, 255]).collect();
         let image = Image { w: 4, h: 2, bgra: row.repeat(2) };
-        let small = shrink(image, (2, 1));
+        let small = shrink(&image, (2, 1));
         assert_eq!((small.w, small.h, small.bgra), (2, 1, vec![50, 50, 50, 255, 120, 120, 120, 255]));
     }
 }

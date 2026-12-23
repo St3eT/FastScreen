@@ -10,6 +10,7 @@ pub mod hotkey;
 pub mod install;
 pub mod keys;
 pub mod net;
+pub mod presses;
 pub mod shell;
 pub mod tray;
 pub mod window;

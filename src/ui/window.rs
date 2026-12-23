@@ -21,7 +21,7 @@ pub enum Kind {
     Overlay,
     /// Stays on top without taking the keyboard.
     Floating,
-    /// Like the last one, but part of the video.
+    /// Like the last one, but part of pictures and videos.
     Recorded,
     /// Ordinary window with a title.
     Dialog,

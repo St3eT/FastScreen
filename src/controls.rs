@@ -5,7 +5,7 @@ use std::time::Duration;
 use crate::app::{Msg, post};
 use crate::geometry::{MonitorInfo, Rect, toolbar_position, video_size};
 use crate::i18n::{t, tf};
-use crate::platform::{Result, camera, clip};
+use crate::platform::{Result, camera, clip, presses};
 use crate::platform::frame::Frame;
 use crate::recorder::{MAX_VIDEO, Watch, microphones};
 use crate::settings::{Quality, RecordOptions};
@@ -29,8 +29,13 @@ fn scaled(region: Option<(i32, i32)>) -> Option<(u32, u32)> {
     (w - size.0 as i32 > 1 || h - size.1 as i32 > 1).then_some(size)
 }
 
+/// Chosen for one recording only, so it is missing in the Settings window.
+fn offers_presses(region: Option<(i32, i32)>) -> bool {
+    presses::AVAILABLE && region.is_some()
+}
+
 pub fn options_height(ui: &Ui, region: Option<(i32, i32)>) -> f32 {
-    let rows = 6 + [camera::AVAILABLE, clip::AVAILABLE, scaled(region).is_some()].into_iter().filter(|shown| *shown).count();
+    let rows = 6 + [camera::AVAILABLE, offers_presses(region), clip::AVAILABLE, scaled(region).is_some()].into_iter().filter(|shown| *shown).count();
     let rows = rows as f32;
     ui.s(28.0) + rows * ui.s(ROW) + (rows - 1.0) * ui.s(GAP)
 }
@@ -105,6 +110,10 @@ pub fn options_panel(ui: &mut Ui, r: R, o: &mut RecordOptions, devices: &Devices
     ui.checkbox(line(last), t("video_sound"), &mut o.system_audio);
     ui.checkbox(line(last + 1.0), t("video_cursor"), &mut o.cursor);
     last += 2.0;
+    if offers_presses(region) {
+        ui.checkbox(line(last), t("video_presses"), &mut o.presses);
+        last += 1.0;
+    }
     if clip::AVAILABLE {
         ui.checkbox(line(last), t("video_edit"), &mut o.edit);
         last += 1.0;

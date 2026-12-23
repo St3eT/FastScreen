@@ -37,3 +37,7 @@ pub fn copy_image(image: &Image) -> Result<(), ClipboardBusy> {
 pub fn copy_file(path: &Path) -> Result<(), ClipboardBusy> {
     with(|c| c.set().file_list(&[path]))
 }
+
+pub fn copy_text(text: &str) -> Result<(), ClipboardBusy> {
+    with(|c| c.set_text(text))
+}

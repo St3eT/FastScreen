@@ -8,13 +8,13 @@ use std::time::Instant;
 use winit::dpi::PhysicalPosition;
 #[cfg(target_os = "linux")]
 use winit::dpi::PhysicalSize;
-use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent};
+use winit::event::{ElementState, KeyEvent, MouseButton, WindowEvent, MouseScrollDelta};
 use winit::event_loop::ActiveEventLoop;
 use winit::keyboard::ModifiersState;
 use winit::window::{CursorIcon, WindowId, WindowLevel};
 
 use super::{Error, Result, keys, shell};
-use crate::geometry::Rect;
+use crate::geometry::{Rect, resized};
 use crate::log::log;
 use crate::render::Canvas;
 use crate::ui::canvas::R;
@@ -199,14 +199,15 @@ fn monitor(events: &ActiveEventLoop, r: Rect) -> winit::window::Fullscreen {
 
 fn open(events: &ActiveEventLoop, w: &Waiting) -> Result<(Rc<winit::window::Window>, Canvas)> {
     let r = w.rect;
+    let floats = matches!(w.kind, Kind::Floating | Kind::Recorded);
     let mut a = winit::window::Window::default_attributes()
         .with_title(&w.title)
         .with_position(place(r).0)
         .with_inner_size(place(r).1)
         .with_resizable(false)
         .with_decorations(w.kind == Kind::Dialog)
-        .with_active(w.kind != Kind::Floating)
-        .with_content_protected(!crate::ui::window::taking_pictures());
+        .with_active(!floats)
+        .with_content_protected(w.kind != Kind::Recorded && !crate::ui::window::taking_pictures());
     if w.kind != Kind::Dialog {
         a = a.with_window_level(WindowLevel::AlwaysOnTop);
         #[cfg(target_os = "linux")]
@@ -221,7 +222,7 @@ fn open(events: &ActiveEventLoop, w: &Waiting) -> Result<(Rc<winit::window::Wind
     let window = Rc::new(events.create_window(a).map_err(Error::other)?);
     #[cfg(target_os = "macos")]
     crate::platform::system::raise(&window, w.kind);
-    if w.kind != Kind::Floating {
+    if !floats {
         window.focus_window();
     }
     window.request_redraw();
@@ -252,7 +253,7 @@ impl Host {
 
     /// Runs the view once. Events that arrive while it is running are dropped.
     fn run(&self, canvas: Option<&Canvas>, mut input: Input) {
-        let (close, drag) = {
+        let (close, drag, size) = {
             let (Ok(mut view), Ok(mut state)) = (self.view.try_borrow_mut(), self.state.try_borrow_mut()) else { return };
             input.mouse = self.mouse.get();
             input.down |= self.down.get();
@@ -267,9 +268,15 @@ impl Host {
             if self.pointer.replace(ui.pointer) != ui.pointer {
                 self.window.set_cursor(icon(ui.pointer));
             }
-            (ui.close, ui.drag_window)
+            (ui.close, ui.drag_window, ui.size)
         };
         self.window.request_redraw();
+        if let (Some(to), Ok(at)) = (size, self.window.outer_position()) {
+            let now = self.window.inner_size();
+            let r = resized(Rect { x: at.x, y: at.y, w: now.width as i32, h: now.height as i32 }, self.mouse.get(), to);
+            self.window.set_outer_position(PhysicalPosition::new(r.x, r.y));
+            let _ = self.window.request_inner_size(winit::dpi::PhysicalSize::new(r.w as u32, r.h as u32));
+        }
         if drag {
             self.held.set(Some(self.mouse.get()));
         }
@@ -325,6 +332,14 @@ impl Host {
             }
             WindowEvent::MouseInput { state: ElementState::Pressed, button: MouseButton::Right, .. } => {
                 self.run(None, Input { right_pressed: true, ..Default::default() });
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let wheel = match delta {
+                    MouseScrollDelta::LineDelta(_, y) => y,
+                    // A touchpad.
+                    MouseScrollDelta::PixelDelta(p) => p.y as f32 / 50.0,
+                };
+                self.run(None, Input { wheel, ..Default::default() });
             }
             WindowEvent::ModifiersChanged(m) => self.modifiers.set(m.state()),
             WindowEvent::KeyboardInput { event, is_synthetic: false, .. } if event.state == ElementState::Pressed => self.key(&event),

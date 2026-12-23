@@ -6,7 +6,7 @@ use std::collections::VecDeque;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
 use crate::camera::Bubble;
@@ -28,7 +28,7 @@ use crate::ui::theme;
 use crate::ui::widgets::ButtonKind;
 use crate::ui::window::{Window, refresh_all};
 use crate::update::{self, Look, Shown, Update};
-use crate::{controls, dialog, editor, hotkey, overlay};
+use crate::{code, controls, dialog, editor, hotkey, overlay, pin};
 
 const FIRST_CHECK: u32 = if cfg!(debug_assertions) { 1000 } else { 20_000 };
 const HOUR: u32 = 3_600_000;
@@ -42,6 +42,13 @@ pub enum Msg {
     /// The area and what was drawn over it.
     Save(Rect, Vec<Shape>),
     Copy(Rect, Vec<Shape>),
+    Pin(Rect, Vec<Shape>),
+    SavePinned(Arc<Image>),
+    CopyPinned(Arc<Image>),
+    /// The selection was searched for a QR code.
+    CodeRead,
+    CopyText(String),
+    OpenLink(String),
     /// The colour and the size used last.
     DrawStyle(usize, usize),
     Watermark(bool, String),
@@ -258,7 +265,36 @@ impl App {
             Msg::Input(i) => self.input(i),
             Msg::Command(c) => self.command(c),
             Msg::Save(r, shapes) => self.save_picture(r, &shapes),
-            Msg::Copy(r, shapes) => self.copy_picture(r, &shapes),
+            Msg::Copy(r, shapes) => {
+                if let Some(image) = self.finished(r, &shapes)
+                    && self.copied(clipboard::copy_image(&image))
+                {
+                    self.input(Input::Cancel);
+                }
+            }
+            Msg::Pin(r, shapes) => self.pin(r, &shapes),
+            Msg::SavePinned(image) => {
+                self.save_image(&image);
+            }
+            Msg::CopyPinned(image) => {
+                self.copied(clipboard::copy_image(&image));
+            }
+            Msg::CodeRead => {
+                if let Some(w) = self.overlay {
+                    w.invalidate();
+                }
+            }
+            Msg::CopyText(text) => {
+                if self.copied(clipboard::copy_text(&text)) {
+                    self.input(Input::Cancel);
+                }
+            }
+            Msg::OpenLink(address) => {
+                if code::is_link(&address) {
+                    self.input(Input::Cancel);
+                    open_target(address);
+                }
+            }
             Msg::DrawStyle(color, size) => {
                 self.settings.draw_color = color;
                 self.settings.draw_size = size;
@@ -397,6 +433,7 @@ impl App {
 
     fn open_overlay(&mut self) {
         let began = system::now();
+        self.settings.record.presses = false;
         let windows = system::windows();
         let opened = system::grab().and_then(|p| {
             let p = Rc::new(p);
@@ -432,17 +469,23 @@ impl App {
     }
 
     fn save_picture(&mut self, r: Rect, shapes: &[Shape]) {
-        let Some(image) = self.finished(r, shapes) else { return };
+        if let Some(image) = self.finished(r, shapes)
+            && self.save_image(&image)
+        {
+            self.input(Input::Cancel);
+        }
+    }
+
+    fn save_image(&mut self, image: &Image) -> bool {
         let format = self.settings.image_format;
         let extension = if format == ImageFormat::Png { "png" } else { "jpg" };
         let path = free_path(&self.image_dir(), system::local_time(), extension);
-        match save(&image, &path, format, self.settings.jpeg_quality) {
-            Ok(()) => {
-                self.input(Input::Cancel);
-                self.notify(t("saved_image"), &path.to_string_lossy(), Some(path.clone()));
-            }
-            Err(e) => self.save_failed(&path, &e),
+        let result = save(image, &path, format, self.settings.jpeg_quality);
+        match &result {
+            Ok(()) => self.notify(t("saved_image"), &path.to_string_lossy(), Some(path.clone())),
+            Err(e) => self.save_failed(&path, e),
         }
+        result.is_ok()
     }
 
     fn save_failed(&mut self, path: &Path, e: &std::io::Error) {
@@ -451,11 +494,23 @@ impl App {
         self.notify(t("save_failed"), &tf("save_failed_text", &[("path", &dir)]), None);
     }
 
-    fn copy_picture(&mut self, r: Rect, shapes: &[Shape]) {
+    /// Tells when it did not work.
+    fn copied(&mut self, result: Result<(), clipboard::ClipboardBusy>) -> bool {
+        if result.is_err() {
+            self.notify(t("copy_failed"), t("clipboard_busy"), None);
+        }
+        result.is_ok()
+    }
+
+    /// The window lives on its own until it is closed.
+    fn pin(&mut self, r: Rect, shapes: &[Shape]) {
         let Some(image) = self.finished(r, shapes) else { return };
-        match clipboard::copy_image(&image) {
-            Ok(()) => self.input(Input::Cancel),
-            Err(_) => self.notify(t("copy_failed"), t("clipboard_busy"), None),
+        let middle = (r.x + r.w / 2, r.y + r.h / 2);
+        let scale = system::monitors().iter().find(|m| m.rect.contains(middle)).map_or(1.0, |m| m.scale);
+        let place = Rect { w: image.w as i32, h: image.h as i32, ..r };
+        self.input(Input::Cancel);
+        if let Err(e) = pin::show(image, place, scale) {
+            log(&format!("pin: {e}"));
         }
     }
 
@@ -492,7 +547,7 @@ impl App {
     fn start_recording(&mut self) {
         let Some((region, monitor)) = self.target else { return };
         let path = free_path(&self.video_dir(), system::local_time(), "mp4");
-        let request = RecordRequest { region, monitor: monitor.handle, window: self.target_window, options: self.settings.record.clone(), path };
+        let request = RecordRequest { region, monitor: monitor.handle, window: self.target_window, options: self.settings.record.clone(), hotkey: Some(self.settings.hotkey), path };
         match Recorder::start(request, |e| post(Msg::Recorder(e))) {
             Ok(r) => {
                 match controls::Controls::show(region, monitor, r.watch(), !r.follows_window()) {

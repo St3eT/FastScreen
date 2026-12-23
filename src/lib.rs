@@ -2,6 +2,7 @@ pub mod app;
 pub mod args;
 pub mod camera;
 pub mod clip;
+pub mod code;
 pub mod controls;
 pub mod dialog;
 pub mod editor;
@@ -13,7 +14,9 @@ pub mod log;
 pub mod mixer;
 pub mod naming;
 pub mod overlay;
+pub mod pin;
 pub mod platform;
+pub mod presses;
 pub mod recorder;
 #[cfg(any(not(windows), feature = "software"))]
 pub mod render;

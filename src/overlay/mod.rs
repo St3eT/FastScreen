@@ -1,5 +1,6 @@
 //! The full-screen window where an area is chosen.
 
+mod codes;
 pub mod drawing;
 mod model;
 mod watermark;
@@ -7,6 +8,7 @@ mod watermark;
 use std::rc::Rc;
 
 use crate::app::{Msg, post};
+use crate::code;
 use crate::controls::{Devices, options_height, options_panel};
 use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, toolbar_position, tools_position};
 use crate::i18n::{t, tf};
@@ -18,6 +20,7 @@ use crate::ui::canvas::{Align, Bitmap, Canvas, Font, R, measure};
 use crate::ui::icons::Icon;
 use crate::ui::widgets::{ButtonKind, MOD_CONTROL, MOD_SHIFT, Pointer, TEXT, Ui, VK_BACK, VK_ESCAPE, VK_RETURN};
 use crate::ui::window::{Kind, View, Window};
+use codes::Codes;
 use drawing::{COLORS, Drawing, SIZES, Shape, Style, Tool, draw};
 use model::{Hit, Model};
 use watermark::Watermark;
@@ -59,6 +62,7 @@ struct Overlay {
     options: RecordOptions,
     show_options: bool,
     devices: Devices,
+    codes: Codes,
 }
 
 /// A mouse position over nothing.
@@ -83,6 +87,7 @@ pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo
         options: settings.record.clone(),
         show_options: false,
         devices: Devices::default(),
+        codes: Codes::default(),
     };
     Window::create(Kind::Overlay, "FastScreen", Rect { x, y, w, h }, 1.0, Box::new(view))
 }
@@ -215,6 +220,11 @@ impl Overlay {
     fn copy(&mut self, sel: Rect) {
         let shapes = self.finished(sel);
         post(Msg::Copy(self.on_desktop(sel), shapes));
+    }
+
+    fn pin(&mut self, sel: Rect) {
+        let shapes = self.finished(sel);
+        post(Msg::Pin(self.on_desktop(sel), shapes));
     }
 
     /// Leaves one thing at a time: typing, the tool, the selection.
@@ -394,10 +404,10 @@ impl Overlay {
     fn toolbar(&mut self, ui: &mut Ui, sel: Rect, monitor: Rect) {
         let allowed = self.recordable(sel);
         let (pad, h) = (ui.s(6.0), ui.s(32.0));
-        let labels = [t("bar_save"), t("bar_copy"), t("bar_record"), "", ""];
+        let labels = [t("bar_save"), t("bar_copy"), "", t("bar_record"), "", ""];
         let widths = labels.map(|l| if l.is_empty() { h } else { ui.button_width(true, l) });
         let gap = ui.s(4.0);
-        let size = (widths.iter().sum::<f32>() + gap * 4.0 + pad * 2.0, h + pad * 2.0);
+        let size = (widths.iter().sum::<f32>() + gap * 5.0 + pad * 2.0, h + pad * 2.0);
         let (x, y) = toolbar_position(sel, (size.0 as i32, size.1 as i32), monitor);
         let bar = R::new(x as f32, y as f32, size.0, size.1);
         let (tools, colors) = Self::tools_places(ui, sel, bar, monitor);
@@ -424,21 +434,25 @@ impl Overlay {
         if ui.icon_button(slot(1), Some((Icon::Copy, p.text)), labels[1], ButtonKind::Flat) {
             self.copy(sel);
         }
-        let record = slot(2);
+        let pin = slot(2);
+        if ui.icon_button(pin, Some((Icon::Pin, p.text)), "", ButtonKind::Flat) {
+            self.pin(sel);
+        }
+        let record = slot(3);
         let kind = if allowed.is_ok() { ButtonKind::Flat } else { ButtonKind::Disabled };
-        if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[2], kind)
+        if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[3], kind)
             && let Ok(m) = &allowed
         {
             post(Msg::Record(place, *m, self.chosen_window(sel)));
         }
-        if ui.icon_button(slot(3), Some((Icon::Settings, p.text)), "", ButtonKind::Flat) {
+        if ui.icon_button(slot(4), Some((Icon::Settings, p.text)), "", ButtonKind::Flat) {
             self.end_watermark();
             self.show_options = !self.show_options;
             if self.show_options {
                 self.devices = Devices::connected();
             }
         }
-        if ui.icon_button(slot(4), Some((Icon::Close, p.text)), "", ButtonKind::Flat) {
+        if ui.icon_button(slot(5), Some((Icon::Close, p.text)), "", ButtonKind::Flat) {
             post(Msg::Input(state::Input::Cancel));
         }
 
@@ -449,9 +463,12 @@ impl Overlay {
             let y = if below + h <= monitor.bottom() as f32 { below } else { (bar.y - margin - h).max(monitor.y as f32) };
             R::new((bar.right() - w).max(monitor.x as f32), y, w, h)
         };
-        if let Err(text) = &allowed
-            && record.contains(ui.input.mouse)
-        {
+        let hint = match &allowed {
+            _ if pin.contains(ui.input.mouse) => Some(t("bar_pin")),
+            Err(text) if record.contains(ui.input.mouse) => Some(text.as_str()),
+            _ => None,
+        };
+        if let Some(text) = hint {
             let (w, h) = measure(text, Font::Text, ui.s(TEXT), None);
             let r = beside(w + ui.s(20.0), h + ui.s(14.0));
             panel(ui, r);
@@ -463,6 +480,8 @@ impl Overlay {
             if options_panel(ui, r.inset(ui.s(14.0)), &mut self.options, &self.devices, video) {
                 post(Msg::Options(self.options.clone()));
             }
+        } else if let Some(text) = self.codes.text(sel) {
+            code_panel(ui, text, monitor, beside);
         }
         if !self.show_options {
             self.tools(ui, tools, monitor);
@@ -568,11 +587,37 @@ impl Overlay {
         if ui.take_key(u32::from(b'Y'), MOD_CONTROL) || ui.take_key(u32::from(b'Z'), MOD_CONTROL | MOD_SHIFT) {
             self.drawing.redo();
         }
+        if ui.take_key(u32::from(b'P'), 0) {
+            self.pin(sel);
+        }
         if ui.take_key(u32::from(b'R'), 0)
             && let Ok(m) = self.recordable(sel)
         {
             post(Msg::Record(place, m, self.chosen_window(sel)));
         }
+    }
+}
+
+/// Shows what a QR code says. Nothing opens without a click.
+fn code_panel(ui: &mut Ui, text: &str, monitor: Rect, place: impl Fn(f32, f32) -> R) {
+    let (pad, h, gap) = (ui.s(12.0), ui.s(32.0), ui.s(4.0));
+    let shown = code::shown(text, 240);
+    let widest = ui.s(380.0).min(monitor.w as f32) - 2.0 * pad;
+    let one = measure(&shown, Font::Text, ui.s(TEXT), None).0;
+    let lines = measure(&shown, Font::Text, ui.s(TEXT), Some(widest)).1;
+    let (copy, open) = (ui.button_width(true, t("code_copy")), ui.button_width(false, t("code_open")));
+    let w = one.min(widest).max(copy + gap + open);
+    let r = place(w + 2.0 * pad, lines + h + 2.5 * pad);
+    panel(ui, r);
+    if let Some(c) = ui.canvas {
+        c.paragraph(R::new(r.x + pad, r.y + pad, w, lines), &shown, ui.s(TEXT), ui.palette.text);
+    }
+    let y = r.bottom() - pad / 2.0 - h;
+    if ui.icon_button(R::new(r.x + pad / 2.0, y, copy, h), Some((Icon::Copy, ui.palette.text)), t("code_copy"), ButtonKind::Flat) {
+        post(Msg::CopyText(text.to_owned()));
+    }
+    if code::is_link(text) && ui.button(R::new(r.x + pad / 2.0 + copy + gap, y, open, h), t("code_open"), ButtonKind::Flat) {
+        post(Msg::OpenLink(text.to_owned()));
     }
 }
 
@@ -647,6 +692,8 @@ impl View for Overlay {
         }
         self.typing(ui);
         if let Some(sel) = self.model.selection().filter(|_| !self.model.dragging() && !self.drawing.dragging()) {
+            let (picture, place) = (&self.picture, self.on_desktop(sel));
+            self.codes.look(sel, |_| picture.crop(place));
             // Lists opened from the panel stay on this monitor.
             ui.area = area(self.monitors[monitor]);
             self.toolbar(ui, sel, self.monitors[monitor]);
@@ -678,6 +725,46 @@ mod pictures {
         view("selection", watermark.clone(), true);
         watermark.open();
         view("watermark", watermark, false);
+    }
+
+    #[test]
+    fn code() {
+        let long = "https://example.com/a/very/long/address/that/does/not/fit/on/one/line?and=still&goes=on&and=on";
+        let mut image = crate::code::tests::picture(long, 4, (0, 255));
+        let (w, h) = (image.w as i32, image.h as i32);
+        let mut view = Overlay {
+            bitmap: None,
+            model: Model::new(Rect { x: 0, y: 0, w: 900, h: 640 }),
+            drawing: Drawing::default(),
+            tool: None,
+            color: 0,
+            size: 0,
+            show_colors: false,
+            watermark: Watermark::new(false, ""),
+            monitors: vec![Rect { x: 0, y: 0, w: 900, h: 640 }],
+            scales: vec![1.0],
+            windows: Vec::new(),
+            picture: Rc::new(Frozen { origin: (0, 0), w: 900, h: 640, bgra: vec![200; 900 * 640 * 4] }),
+            options: RecordOptions::default(),
+            show_options: false,
+            devices: Devices::default(),
+            codes: Codes::default(),
+        };
+        let frozen = Rc::get_mut(&mut view.picture).unwrap();
+        for y in 0..h as usize {
+            let row = w as usize * 4;
+            frozen.bgra[(y + 40) * 3600 + 400..][..row].copy_from_slice(&image.bgra[y * row..][..row]);
+        }
+        image.bgra.clear();
+        let sel = Rect { x: 100, y: 40, w, h };
+        view.model.choose(sel);
+        while view.codes.text(sel).is_none() {
+            let picture = view.picture.clone();
+            view.codes.look(sel, |r| picture.crop(r));
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        assert_eq!(view.codes.text(sel), Some(long));
+        window_picture("code", &mut view, (900, 640), 1.0, ThemeChoice::Dark);
     }
 
     fn view(name: &str, watermark: Watermark, show_options: bool) {
@@ -715,6 +802,7 @@ mod pictures {
             options: RecordOptions::default(),
             show_options,
             devices: Devices::default(),
+            codes: Codes::default(),
         };
         window_picture(name, &mut view, (w as u32, h as u32), 1.0, ThemeChoice::Dark);
     }

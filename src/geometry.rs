@@ -86,6 +86,12 @@ pub fn video_size(w: i32, h: i32, max: (u32, u32)) -> (u32, u32) {
     (even(w), even(h))
 }
 
+/// `r` with another size, where the point `at` inside stays under the mouse.
+pub fn resized(r: Rect, at: (f32, f32), (w, h): (i32, i32)) -> Rect {
+    let move_by = |at: f32, from: i32, to: i32| (at.clamp(0.0, from as f32) * (from - to) as f32 / from.max(1) as f32).round() as i32;
+    Rect { x: r.x + move_by(at.0, r.w, w), y: r.y + move_by(at.1, r.h, h), w, h }
+}
+
 /// Top-left corner of the toolbar: below the selection, else above, else inside.
 pub fn toolbar_position(sel: Rect, bar: (i32, i32), monitor: Rect) -> (i32, i32) {
     let lowest = monitor.bottom() - bar.1 - MARGIN;
@@ -140,6 +146,13 @@ mod tests {
 
     fn r(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn point_under_the_mouse_stays_when_resized() {
+        let r = Rect { x: 100, y: 200, w: 400, h: 200 };
+        assert_eq!(resized(r, (0.0, 0.0), (200, 100)), Rect { x: 100, y: 200, w: 200, h: 100 });
+        assert_eq!(resized(r, (400.0, 100.0), (200, 100)), Rect { x: 300, y: 250, w: 200, h: 100 });
     }
 
     #[test]

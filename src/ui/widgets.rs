@@ -45,6 +45,8 @@ pub struct Input {
     /// The left button is held.
     pub down: bool,
     pub right_pressed: bool,
+    /// Turns of the wheel, away from the user is positive.
+    pub wheel: f32,
     pub key: Option<Key>,
     /// A typed character, after the key that made it.
     pub typed: Option<char>,
@@ -106,6 +108,8 @@ pub struct Ui<'a> {
     /// Ask the window to close, or to follow the mouse.
     pub close: bool,
     pub drag_window: bool,
+    /// Ask for another size of the content, keeping the place under the mouse.
+    pub size: Option<(i32, i32)>,
     /// Whether the mouse is over any control.
     pub over_control: bool,
     next_id: u32,
@@ -163,6 +167,7 @@ impl<'a> Ui<'a> {
             pointer,
             close: false,
             drag_window: false,
+            size: None,
             over_control: over,
             next_id: 0,
             order: Vec::new(),

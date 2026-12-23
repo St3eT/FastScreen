@@ -11,8 +11,9 @@ use std::time::Duration;
 use crate::geometry::{Rect, video_size};
 use crate::mixer::{Mixer, RATE};
 use crate::platform::system::now;
+use crate::platform::presses::Watcher;
 use crate::platform::{audio, encoder, video};
-use crate::settings::{Quality, RecordOptions};
+use crate::settings::{Hotkey, Quality, RecordOptions};
 use crate::timeline::{FramePacer, SECOND, Timeline};
 
 pub use crate::platform::audio::microphones;
@@ -32,6 +33,8 @@ pub struct RecordRequest {
     /// Record this window wherever it goes. The region then only gives the size.
     pub window: Option<isize>,
     pub options: RecordOptions,
+    /// The program's own shortcut, which stops the recording and is not shown in it.
+    pub hotkey: Option<Hotkey>,
     pub path: PathBuf,
 }
 
@@ -262,6 +265,8 @@ fn record(session: &Arc<Session>, request: &RecordRequest, source: &video::Sourc
         thread::Builder::new().name("sound".into()).spawn(move || audio::capture(&session, &mixer, slot, kind, id))?;
     }
 
+    let window = request.window.filter(|_| source.is_window());
+    let mut presses = o.presses.then(|| Watcher::new(request.region, request.monitor, window, request.hotkey));
     let mut pacer = FramePacer::new(o.fps);
     let mut sent = 0i64; // sound frames written
     let mut stopped_at = None;
@@ -278,8 +283,14 @@ fn record(session: &Arc<Session>, request: &RecordRequest, source: &video::Sourc
             let line = session.timeline.lock().unwrap();
             (line.media_time(t), line.elapsed(t), line.media_time(t - AUDIO_DELAY))
         };
+        if let Some(p) = &mut presses {
+            p.look(t, position.is_some() && stopped_at.is_none());
+        }
         if let Some(ts) = position.and_then(|p| pacer.due(p)) {
-            source.with_frame(|frame| encoder.write_frame(frame, ts))?;
+            source.with_frame(|frame| match &mut presses {
+                Some(p) => p.over(frame, t, |marked| encoder.write_frame(marked, ts)),
+                None => encoder.write_frame(frame, ts),
+            })?;
         }
         let done = stopped_at.is_some_and(|s| t >= s + AUDIO_DELAY || !has_audio);
         if has_audio {

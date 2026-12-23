@@ -18,6 +18,7 @@ pub enum Icon {
     Redo,
     Record,
     Watermark,
+    Pin,
 }
 
 type Point = (f32, f32);
@@ -94,6 +95,11 @@ pub fn draw(c: &Canvas, icon: Icon, r: R, size: f32, rgb: u32) {
         Icon::Record => {
             outline(&arc((8.0, 8.0), 6.5, 0.0, 1.0, 49).collect::<Vec<_>>());
             fill(&arc((8.0, 8.0), 4.0, 0.0, 1.0, 33).collect::<Vec<_>>());
+        }
+        Icon::Pin => {
+            line(&[(5.5, 1.5), (10.5, 1.5)]);
+            line(&[(6.5, 1.5), (6.5, 6.5), (3.5, 9.5), (12.5, 9.5), (9.5, 6.5), (9.5, 1.5)]);
+            line(&[(8.0, 9.5), (8.0, 15.0)]);
         }
         Icon::Watermark => {
             outline(&[(1.5, 1.5), (14.5, 1.5), (14.5, 14.5), (1.5, 14.5)]);

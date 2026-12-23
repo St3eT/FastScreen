@@ -13,7 +13,7 @@ use windows::core::{HSTRING, PCWSTR, Result, w};
 
 use super::canvas::{Canvas, for_window};
 use super::cursor;
-use crate::geometry::Rect;
+use crate::geometry::{Rect, resized};
 use crate::ui::canvas::R;
 use crate::ui::theme;
 use crate::ui::widgets::{Input, Key, Pointer, Ui, UiState};
@@ -195,6 +195,12 @@ impl Host {
             self.pointer.set(ui.pointer);
             // Posted, so they run after the view is done.
             unsafe {
+                if let Some(size) = ui.size {
+                    let mut r = RECT::default();
+                    let _ = GetWindowRect(hwnd, &mut r);
+                    let r = Rect { x: r.left, y: r.top, w: r.right - r.left, h: r.bottom - r.top };
+                    Window(hwnd).place(resized(r, self.mouse.get(), size));
+                }
                 if ui.close {
                     let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
@@ -270,6 +276,10 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 host.mouse.set(at(lp));
                 host.run(hwnd, None, Input { released: true, ..Default::default() });
                 let _ = ReleaseCapture();
+            }
+            WM_MOUSEWHEEL => {
+                let wheel = f32::from((wp.0 >> 16) as i16) / WHEEL_DELTA as f32;
+                host.run(hwnd, None, Input { wheel, ..Default::default() });
             }
             WM_RBUTTONDOWN => host.run(hwnd, None, Input { right_pressed: true, ..Default::default() }),
             // Held Enter or Escape would answer the next thing too.

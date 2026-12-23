@@ -74,7 +74,7 @@ fn start(name: &str, monitor: usize, at: (i32, i32, i32, i32), options: RecordOp
     let _ = std::fs::remove_file(&path);
     let region = Rect { x: m.rect.x + at.0, y: m.rect.y + at.1, w: at.2, h: at.3 };
     let (tx, rx) = channel();
-    let r = Recorder::start(RecordRequest { region, monitor: m.handle, window: None, options, path: path.clone() }, move |e| {
+    let r = Recorder::start(RecordRequest { region, monitor: m.handle, window: None, options, hotkey: None, path: path.clone() }, move |e| {
         let _ = tx.send(e);
     })
     .unwrap();
@@ -238,7 +238,7 @@ fn window_is_followed_wherever_it_goes() {
         pump(300);
         let path = std::env::temp_dir().join("fastscreen-test-window.mp4");
         let (tx, rx) = channel();
-        let request = RecordRequest { region: Rect { x, y, w: 400, h: 300 }, monitor: m.handle, window: Some(white.0 as isize), options: silent(), path: path.clone() };
+        let request = RecordRequest { region: Rect { x, y, w: 400, h: 300 }, monitor: m.handle, window: Some(white.0 as isize), options: silent(), hotkey: None, path: path.clone() };
         let r = Recorder::start(request, move |e| {
             let _ = tx.send(e);
         })
@@ -257,5 +257,48 @@ fn window_is_followed_wherever_it_goes() {
         let at = |x: usize| c.last[(150 * 400 + x) * 4];
         assert!(at(50) < 20 && at(350) < 20, "sides are {} and {}", at(50), at(350));
         assert!(at(200) > 235, "the window is {}", at(200));
+    }
+}
+
+/// Presses F13, which nothing on the computer reacts to.
+#[test]
+#[ignore = "records the screen"]
+fn clicks_and_shortcuts_are_painted_only_when_asked_for() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::*;
+    use windows::Win32::UI::WindowsAndMessaging::*;
+    use windows::core::w;
+    system::set_dpi_awareness();
+    let m = system::monitors()[0];
+    let (x, y) = (m.rect.x + 200, m.rect.y + 200);
+    let record = |presses: bool, window: Option<isize>| {
+        let path = std::env::temp_dir().join("fastscreen-test-presses.mp4");
+        let _ = std::fs::remove_file(&path);
+        let (tx, rx) = channel();
+        let options = RecordOptions { presses, ..silent() };
+        let request = RecordRequest { region: Rect { x, y, w: 400, h: 300 }, monitor: m.handle, window, options, hotkey: None, path: path.clone() };
+        let r = Recorder::start(request, move |e| {
+            let _ = tx.send(e);
+        })
+        .unwrap();
+        sleep(Duration::from_millis(300));
+        let key = |flags| unsafe { keybd_event(VK_F13.0 as u8, 0, flags, 0) };
+        key(KEYBD_EVENT_FLAGS(0));
+        sleep(Duration::from_millis(100));
+        key(KEYEVENTF_KEYUP);
+        sleep(Duration::from_millis(300));
+        r.stop();
+        finished(&rx);
+        read(&path)
+    };
+    unsafe {
+        let white = CreateWindowExW(WS_EX_TOPMOST, w!("STATIC"), w!("FastScreen test"), WS_POPUP | WS_VISIBLE | WINDOW_STYLE(6), x, y, 400, 300, None, None, None, None).unwrap();
+        let _ = UpdateWindow(white);
+        sleep(Duration::from_millis(300));
+        // The label is dark and in the middle of the bottom.
+        let dark = |c: &Clip| (200..290).any(|y| c.last[(y * 400 + 200) * 4] < 60);
+        assert!(dark(&record(true, None)), "area");
+        assert!(dark(&record(true, Some(white.0 as isize))), "window");
+        assert!(!dark(&record(false, None)), "turned off");
+        let _ = DestroyWindow(white);
     }
 }

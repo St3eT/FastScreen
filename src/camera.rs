@@ -49,7 +49,7 @@ fn cut(image: Image, (w, h): (u32, u32)) -> Image {
         &image.bgra[at..at + keep.0 as usize * 4]
     });
     let part = Image { w: keep.0, h: keep.1, bgra: rows.copied().collect() };
-    shrink(part, (w, h))
+    shrink(&part, (w, h))
 }
 
 impl Bubble {

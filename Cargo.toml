@@ -32,6 +32,7 @@ tiny-skia = "0.12"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 ashpd = { version = "0.14", features = ["screenshot", "screencast", "settings"] }
+futures-util = { version = "0.3", default-features = false }
 notify-rust = "4.19"
 rfd = { version = "0.18", default-features = false, features = ["xdg-portal"] }
 tokio = { version = "1", features = ["rt"] }

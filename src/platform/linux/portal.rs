@@ -9,6 +9,7 @@ use ashpd::desktop::screencast::{CursorMode, Screencast, SelectSourcesOptions, S
 use ashpd::desktop::screenshot::Screenshot;
 use ashpd::desktop::settings::{ColorScheme, Settings};
 use ashpd::desktop::{PersistMode, Session};
+use futures_util::StreamExt;
 use tokio::runtime::{Builder, Runtime};
 
 use super::system;
@@ -26,8 +27,18 @@ fn wait<T>(f: impl Future<Output = ashpd::Result<T>>) -> Res<T> {
     Ok(runtime()?.block_on(f)?)
 }
 
-pub fn is_dark() -> bool {
-    wait(async { Settings::new().await?.color_scheme().await }).is_ok_and(|c| c == ColorScheme::PreferDark)
+/// Calls `f` with whether the system is dark, now and after every change.
+/// Never returns while the portal runs.
+pub fn watch_theme(f: impl Fn(bool)) -> Res<()> {
+    wait(async {
+        let settings = Settings::new().await?;
+        f(settings.color_scheme().await? == ColorScheme::PreferDark);
+        let mut changes = std::pin::pin!(settings.receive_color_scheme_changed().await?);
+        while let Some(c) = changes.next().await {
+            f(c == ColorScheme::PreferDark);
+        }
+        Ok(())
+    })
 }
 
 /// A PNG picture of all monitors.

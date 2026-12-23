@@ -2,15 +2,19 @@
 
 use std::path::PathBuf;
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Once, OnceLock};
 
 use x11rb::connection::Connection;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, InputFocus};
 use x11rb::rust_connection::RustConnection;
 
+use super::shell::send;
 use super::{Error, Result, home, portal};
 use crate::geometry::{MonitorInfo, Rect};
+use crate::log::log;
+use crate::platform::Event;
 use crate::screenshot::{Frozen, Image, decode};
 
 pub use super::unix::common::{local_time, now, trim_memory, wait_for_process};
@@ -101,8 +105,24 @@ pub fn ui_locale() -> String {
     ["LC_ALL", "LC_MESSAGES", "LANG"].iter().find_map(|v| std::env::var(v).ok().filter(|v| !v.is_empty())).unwrap_or_default()
 }
 
+/// The answer of the system can take long, so it is waited for elsewhere.
+/// Light until it comes.
 pub fn is_dark() -> bool {
-    portal::is_dark()
+    static DARK: AtomicBool = AtomicBool::new(false);
+    static WATCH: Once = Once::new();
+    WATCH.call_once(|| {
+        std::thread::spawn(|| {
+            let result = portal::watch_theme(|dark| {
+                if DARK.swap(dark, Ordering::Relaxed) != dark {
+                    send(Event::SettingsChanged);
+                }
+            });
+            if let Err(e) = result {
+                log(&format!("theme of the system: {e}"));
+            }
+        });
+    });
+    DARK.load(Ordering::Relaxed)
 }
 
 /// Takes a picture of all monitors, on Wayland only of the one with the mouse.

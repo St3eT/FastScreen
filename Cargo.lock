@@ -709,6 +709,7 @@ dependencies = [
  "block2 0.6.2",
  "cosmic-text",
  "dispatch2",
+ "futures-util",
  "global-hotkey",
  "jpeg-encoder",
  "libc",

@@ -5,6 +5,8 @@ Every version has its own section here. Its text becomes the description of the 
 ## 1.3.0
 
 - Watermark: your own text, such as the name of the recipient, repeated over the whole screenshot. It is off until you turn it on beside the selection, and the text is remembered. It discourages passing a picture on, but someone determined can still retouch it. Videos cannot have it.
+- Settings have a new page, Updates, with your version, the time of the last check and a button to check for a new version right away.
+- The preview for Linux tells you when a new version is out.
 
 ## 1.2.0
 

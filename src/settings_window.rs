@@ -8,13 +8,15 @@ use crate::app::{Msg, post};
 use crate::controls::options_panel;
 use crate::geometry::{MonitorInfo, Rect};
 use crate::hotkey;
-use crate::i18n::{Lang, t};
+use crate::i18n::{Lang, t, tf};
 use crate::platform::{self, system};
 use crate::recorder::microphones;
 use crate::settings::{ImageFormat, Settings, ThemeChoice};
 use crate::ui::canvas::{Align, Font, R};
 use crate::ui::widgets::{ButtonKind, ROW, Ui, VK_ESCAPE, VK_RETURN};
+use crate::tray::Command;
 use crate::ui::window::{Kind, View, Window};
+use crate::update::{self, Look, Shown};
 
 const SIZE: (f32, f32) = (560.0, 400.0);
 
@@ -40,9 +42,11 @@ struct SettingsView {
     microphones: Vec<(String, String)>,
     hotkey_taken: bool,
     listening: bool,
+    /// Kept up to date by the program.
+    shown: Rc<RefCell<Shown>>,
 }
 
-pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo) -> platform::Result<(Window, Rc<RefCell<Draft>>)> {
+pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo, shown: Rc<RefCell<Shown>>) -> platform::Result<(Window, Rc<RefCell<Draft>>)> {
     let draft = Rc::new(RefCell::new(Draft { settings: settings.clone(), autostart, opened_with: settings.clone(), autostart_before: autostart }));
     let (w, h) = ((SIZE.0 * monitor.scale) as i32, (SIZE.1 * monitor.scale) as i32);
     let m = monitor.rect;
@@ -54,6 +58,7 @@ pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo) -> platf
         microphones: microphones(),
         hotkey_taken: false,
         listening: false,
+        shown,
     };
     Ok((Window::create(Kind::Dialog, t("settings_title"), place, monitor.scale, Box::new(view))?, draft))
 }
@@ -86,7 +91,6 @@ impl SettingsView {
     fn general(&mut self, ui: &mut Ui, rows: &mut Rows) {
         let mut d = self.draft.borrow_mut();
         ui.checkbox(rows.whole(), t("menu_autostart"), &mut d.autostart);
-        ui.checkbox(rows.whole(), t("updates_on"), &mut d.settings.updates);
 
         let mut names = vec![t("by_windows").to_owned()];
         names.extend(Lang::ALL.map(|l| l.native_name().to_owned()));
@@ -105,6 +109,39 @@ impl SettingsView {
         folder_row(ui, rows, t("image_dir"), &images, Folder::Images);
         let videos = d.settings.video_dir.clone().unwrap_or_else(system::default_video_dir);
         folder_row(ui, rows, t("video_dir"), &videos, Folder::Videos);
+    }
+
+    fn updates(&mut self, ui: &mut Ui, rows: &mut Rows) {
+        let r = rows.pair(ui, t("version"));
+        ui.label(r, env!("CARGO_PKG_VERSION"));
+        let r = rows.pair(ui, t("last_check"));
+        let when = self.shown.borrow().checked.as_deref().and_then(|c| update::readable(c, t("date")));
+        ui.label(r, when.as_deref().unwrap_or(t("never")));
+        ui.checkbox(rows.whole(), t("updates_on"), &mut self.draft.borrow_mut().settings.updates);
+
+        let look = self.shown.borrow().look.clone();
+        let r = rows.whole();
+        let w = ui.button_width(false, t("check_now"));
+        let kind = if look == Look::Running { ButtonKind::Disabled } else { ButtonKind::Normal };
+        if ui.button(R { w, ..r }, t("check_now"), kind) {
+            post(Msg::CheckUpdateNow);
+        }
+        let (text, color) = match &look {
+            Look::NotYet => (String::new(), ui.palette.text),
+            Look::Running => (t("checking").to_owned(), ui.palette.muted),
+            Look::Newest => (t("newest").to_owned(), ui.palette.text),
+            Look::Found(version) => (tf("update_title", &[("version", version)]), ui.palette.accent),
+            Look::Failed => (t("check_failed").to_owned(), ui.palette.danger),
+        };
+        let gap = ui.s(12.0);
+        ui.text(R { x: r.x + w + gap, w: r.w - w - gap, ..r }, &text, Font::Text, Align::Left, color);
+        if let Look::Found(version) = &look {
+            let label = tf("menu_update", &[("version", version)]);
+            let w = ui.button_width(false, &label);
+            if ui.button(R { w, ..rows.whole() }, &label, ButtonKind::Primary) {
+                post(Msg::Command(Command::Update));
+            }
+        }
     }
 
     fn hotkeys(&mut self, ui: &mut Ui, rows: &mut Rows) {
@@ -151,7 +188,7 @@ impl View for SettingsView {
             c.fill(ui.area, ui.palette.background, 1.0);
             c.fill(R::new(0.0, ui.s(43.0), ui.area.w, ui.s(1.0)), ui.palette.border, 1.0);
         }
-        let labels = [t("tab_general"), t("tab_hotkeys"), t("tab_formats"), t("tab_video")];
+        let labels = [t("tab_general"), t("tab_hotkeys"), t("tab_formats"), t("tab_video"), t("tab_updates")];
         ui.tabs(R::new(ui.s(10.0), ui.s(4.0), ui.area.w, ui.s(40.0)), &labels, &mut self.tab);
 
         let mut rows = Rows { x: pad, y: ui.s(62.0), w: ui.area.w - 2.0 * pad, h: ui.s(ROW), step: ui.s(ROW + 10.0) };
@@ -159,6 +196,7 @@ impl View for SettingsView {
             0 => self.general(ui, &mut rows),
             1 => self.hotkeys(ui, &mut rows),
             2 => self.formats(ui, &mut rows),
+            4 => self.updates(ui, &mut rows),
             _ => {
                 let r = R::new(rows.x, rows.y, rows.w, 0.0);
                 options_panel(ui, r, &mut self.draft.borrow_mut().settings.record, &self.microphones, None);
@@ -210,9 +248,28 @@ mod pictures {
             microphones: Vec::new(),
             hotkey_taken: false,
             listening: false,
+            shown: Rc::new(RefCell::new(Shown { look: Look::Found("9.9.9".into()), checked: Some("2026-12-23 15:04".into()) })),
         };
         window_picture("settings-dark", &mut view, (560, 400), 1.0, ThemeChoice::Dark);
         view.tab = 3;
         window_picture("settings-video-light", &mut view, (560, 400), 1.5, ThemeChoice::Light);
+        view.tab = 4;
+        window_picture("settings-updates", &mut view, (560, 400), 1.0, ThemeChoice::Dark);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::ui::canvas::{Font, measure};
+
+    #[test]
+    fn tabs_fit_into_the_window_in_every_language() {
+        for entry in std::fs::read_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/locales")).unwrap() {
+            let path = entry.unwrap().path();
+            let texts: toml::Table = std::fs::read_to_string(&path).unwrap().parse().unwrap();
+            let width = |key: &str| measure(texts[key].as_str().unwrap(), Font::Bold, crate::ui::widgets::TEXT, None).0 + 24.0;
+            let all: f32 = ["tab_general", "tab_hotkeys", "tab_formats", "tab_video", "tab_updates"].map(width).iter().sum();
+            assert!(all <= super::SIZE.0 - 20.0, "{}: {all}", path.display());
+        }
     }
 }

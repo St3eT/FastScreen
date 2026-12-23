@@ -8,7 +8,8 @@ use std::process::Command;
 
 use crate::args;
 use crate::log::log;
-use crate::platform::net::{ASSET, get, release, sha256};
+use crate::naming::LocalTime;
+use crate::platform::net::{ASSET, REPLACES_ITSELF, get, release, sha256};
 use crate::platform::system::wait_for_process;
 
 pub const PAGE: &str = "https://github.com/St3eT/FastScreen/releases/latest";
@@ -21,6 +22,25 @@ pub struct Update {
     pub version: String,
     /// Downloaded beside the program. `false` when its folder cannot be written to.
     pub stored: bool,
+}
+
+/// What the Settings window shows about new versions.
+#[derive(Debug, Default)]
+pub struct Shown {
+    pub look: Look,
+    /// Last successful check, see [`stamp`].
+    pub checked: Option<String>,
+}
+
+/// How the last check of this run ended.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub enum Look {
+    #[default]
+    NotYet,
+    Running,
+    Newest,
+    Found(String),
+    Failed,
 }
 
 /// A file of a release.
@@ -53,6 +73,23 @@ fn parse(json: &str, downloads: &str) -> Option<Release> {
     let url = file.url?;
     let valid = sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()) && url.starts_with(downloads);
     valid.then(|| Release { version: tag.trim_start_matches('v').to_owned(), url, sha256 })
+}
+
+/// How a time is kept in the settings, such as "2026-12-23 15:04".
+pub fn stamp(t: LocalTime) -> String {
+    format!("{:04}-{:02}-{:02} {:02}:{:02}", t.year, t.month, t.day, t.hour, t.minute)
+}
+
+/// A kept time in the words of `pattern`, such as "{day}. {month}. {year} {time}".
+pub fn readable(stamp: &str, pattern: &str) -> Option<String> {
+    let (date, time) = stamp.split_once(' ')?;
+    let numbers = |text: &str, by: char| text.split(by).map(|n| n.parse::<u16>().ok()).collect::<Option<Vec<_>>>();
+    let (date, time) = (numbers(date, '-')?, numbers(time, ':')?);
+    let ([year, month, day], [hour, minute]) = (date[..].try_into().ok()?, time[..].try_into().ok()?);
+    let [year, month, day]: [u16; 3] = [year, month, day];
+    let [hour, minute]: [u16; 2] = [hour, minute];
+    let text = pattern.replace("{day}", &day.to_string()).replace("{month}", &month.to_string());
+    Some(text.replace("{year}", &year.to_string()).replace("{time}", &format!("{hour}:{minute:02}")))
 }
 
 /// "FastScreen.exe.new" for "FastScreen.exe".
@@ -104,11 +141,14 @@ fn source() -> Option<(String, String)> {
 
 /// Looks for a newer version and downloads it. Takes a while, not for the main thread.
 pub fn check() -> Result<Option<Update>> {
-    let Some((latest, downloads)) = source() else { return Ok(None) };
+    let Some((latest, downloads)) = source() else { return Err(Error::other("a development build does not look for updates")) };
     let answer = String::from_utf8(get(&latest)?).map_err(Error::other)?;
     let release = parse(&answer, &downloads).ok_or_else(|| Error::other("unexpected answer"))?;
     if version(&release.version) <= version(env!("CARGO_PKG_VERSION")) {
         return Ok(None);
+    }
+    if !REPLACES_ITSELF {
+        return Ok(Some(Update { version: release.version, stored: false }));
     }
     let exe = std::env::current_exe()?;
     let stored = is_stored(&exe, &release.sha256) || {
@@ -179,6 +219,17 @@ mod tests {
         assert!(parse(&release("v1.2.0", ASSET, &digest, "https://example.com/FastScreen.exe"), PREFIX).is_none(), "elsewhere");
         assert!(parse("{\"message\":\"API rate limit exceeded\"}", PREFIX).is_none());
         assert!(parse("<html>", PREFIX).is_none());
+    }
+
+    #[test]
+    fn time_of_the_last_check_is_kept_and_read_back() {
+        let t = LocalTime { year: 2026, month: 2, day: 3, hour: 9, minute: 5, second: 59 };
+        assert_eq!(stamp(t), "2026-02-03 09:05");
+        assert_eq!(readable(&stamp(t), "{day}. {month}. {year} {time}").as_deref(), Some("3. 2. 2026 9:05"));
+        assert_eq!(readable(&stamp(t), "{day}/{month}/{year}, {time}").as_deref(), Some("3/2/2026, 9:05"));
+        for bad in ["", "yesterday", "2026-02-03", "2026-02 09:05", "2026-02-03 0905"] {
+            assert_eq!(readable(bad, "{day}"), None, "{bad}");
+        }
     }
 
     /// Needs the internet: `cargo test --lib -- --ignored`.

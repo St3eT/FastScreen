@@ -73,9 +73,9 @@ Files go to a `FastScreen` folder in your Pictures and Videos unless you choose 
 
 ## Updates
 
-This is for Windows; the preview for Linux is updated by hand.
+The preview for Linux only tells you about a new version, you download it by hand. The rest of this section is for Windows.
 
-Once a day FastScreen asks GitHub for the latest release. It sends nothing about you or your computer. A newer version is downloaded, checked against the SHA-256 published by GitHub, and installed only after you confirm it. You can turn this off in Settings with **Download new versions automatically**; the program then never connects to the internet.
+Once a day FastScreen asks GitHub for the latest release. It sends nothing about you or your computer. A newer version is downloaded, checked against the SHA-256 published by GitHub, and installed only after you confirm it. **Settings → Updates** shows your version and the time of the last check, and has a button to check right away. There you can also turn off **Download new versions automatically**; the program then connects to the internet only when you press the button.
 
 ## Removing it
 

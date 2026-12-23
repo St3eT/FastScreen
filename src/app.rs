@@ -25,7 +25,7 @@ use crate::tray::{self, Command};
 use crate::ui::theme;
 use crate::ui::widgets::ButtonKind;
 use crate::ui::window::{Window, refresh_all};
-use crate::update::{self, Update};
+use crate::update::{self, Look, Shown, Update};
 use crate::{controls, dialog, hotkey, overlay};
 
 const FIRST_CHECK: u32 = if cfg!(debug_assertions) { 1000 } else { 20_000 };
@@ -58,6 +58,8 @@ pub enum Msg {
     NotificationClicked,
     /// Time to look for a new version.
     CheckUpdate,
+    /// Asked for with the button in Settings.
+    CheckUpdateNow,
     AnnounceUpdate,
     UpdateChecked(std::io::Result<Option<Update>>),
     InstallUpdate,
@@ -124,6 +126,8 @@ struct App {
     /// The last notification was about an update.
     notified_update: bool,
     checking: bool,
+    /// Shown in the Settings window.
+    shown: Rc<RefCell<Shown>>,
     /// Last successful look for a new version.
     checked: Option<SystemTime>,
 }
@@ -145,6 +149,7 @@ pub fn run(background: bool, news: Option<News>) -> platform::Result<()> {
     if let Err(e) = autostart::repair_path() {
         log(&format!("autostart path: {e}"));
     }
+    let shown = Rc::new(RefCell::new(Shown { checked: settings.update_checked.clone(), ..Default::default() }));
     let mut app = App {
         settings,
         state: State::Idle,
@@ -162,6 +167,7 @@ pub fn run(background: bool, news: Option<News>) -> platform::Result<()> {
         announced: None,
         notified_update: false,
         checking: false,
+        shown,
         checked: None,
     };
     // The first drawing loads the graphics driver, which would delay the first selection.
@@ -285,7 +291,8 @@ impl App {
                     self.offer_update();
                 }
             }
-            Msg::CheckUpdate => self.check_update(),
+            Msg::CheckUpdate => self.check_update(false),
+            Msg::CheckUpdateNow => self.check_update(true),
             Msg::AnnounceUpdate => self.announce_update(),
             Msg::UpdateChecked(result) => self.update_checked(result),
             Msg::Uninstall => {
@@ -586,15 +593,23 @@ impl App {
         }
     }
 
-    /// Downloads a newer version in the background, once a day.
-    fn check_update(&mut self) {
+    /// Downloads a newer version in the background, once a day or when asked to.
+    fn check_update(&mut self, asked: bool) {
         // A clock set back must not stop the checks.
         let recent = self.checked.and_then(|t| t.elapsed().ok()).is_some_and(|e| e < DAY);
-        if self.checking || recent || !self.settings.updates {
+        if self.checking || !asked && (recent || !self.settings.updates) {
             return;
         }
         self.checking = true;
+        self.show_look(Look::Running);
         std::thread::spawn(|| post(Msg::UpdateChecked(update::check())));
+    }
+
+    fn show_look(&self, look: Look) {
+        *self.shown.borrow_mut() = Shown { look, checked: self.settings.update_checked.clone() };
+        if let Some((w, _)) = &self.settings_window {
+            w.invalidate();
+        }
     }
 
     fn update_checked(&mut self, result: std::io::Result<Option<Update>>) {
@@ -602,11 +617,22 @@ impl App {
         match result {
             Ok(found) => {
                 self.checked = Some(SystemTime::now());
-                self.update = found.filter(|_| self.settings.updates);
+                self.settings.update_checked = Some(update::stamp(system::local_time()));
+                self.store();
+                self.update = found;
+                let look = self.update.as_ref().map_or(Look::Newest, |u| Look::Found(u.version.clone()));
+                if self.settings_window.is_some() {
+                    // The window tells about it.
+                    self.announced = self.update.as_ref().map(|u| u.version.clone());
+                }
+                self.show_look(look);
                 self.announce_update();
             }
             // Often just no connection, tried again in an hour.
-            Err(e) => log(&format!("update: {e}")),
+            Err(e) => {
+                log(&format!("update: {e}"));
+                self.show_look(Look::Failed);
+            }
         }
         shell::set_timer(Timer::Trim, 3000);
     }
@@ -692,7 +718,7 @@ impl App {
             w.to_front();
             return;
         }
-        match settings_window::open(&self.settings, autostart::is_enabled(), system::active_monitor()) {
+        match settings_window::open(&self.settings, autostart::is_enabled(), system::active_monitor(), self.shown.clone()) {
             Ok(s) => self.settings_window = Some(s),
             Err(e) => {
                 log(&format!("settings window: {e}"));
@@ -707,12 +733,15 @@ impl App {
             let d = draft.borrow();
             (self.settings.with_changes(&d.opened_with, &d.settings), (d.autostart != d.autostart_before).then_some(d.autostart))
         };
-        self.settings = new;
+        let before = std::mem::replace(&mut self.settings, new);
         if self.settings.updates {
             shell::set_timer(Timer::Update, 1000);
-        } else {
+        } else if before.updates {
             self.update = None;
             self.checked = None;
+            if !self.checking {
+                self.show_look(Look::NotYet);
+            }
         }
         if let Some(start) = start
             && let Err(e) = autostart::set(start)

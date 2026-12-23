@@ -12,6 +12,8 @@ use crate::update::{Asset, LIMIT};
 
 /// File of a release made for this system.
 pub const ASSET: &str = "FastScreen.exe";
+/// Whether a new version can take the place of the running one.
+pub const REPLACES_ITSELF: bool = true;
 
 /// The tag and files in GitHub's description of a release.
 pub fn release(json: &str) -> Option<(String, Vec<Asset>)> {

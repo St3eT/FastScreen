@@ -77,6 +77,8 @@ pub struct Settings {
     pub watermark_text: String,
     /// Look for new versions on GitHub and download them.
     pub updates: bool,
+    /// When GitHub was last asked with success, see [`crate::update::stamp`].
+    pub update_checked: Option<String>,
     pub first_run_done: bool,
 }
 
@@ -95,6 +97,7 @@ impl Default for Settings {
             watermark: false,
             watermark_text: String::new(),
             updates: true,
+            update_checked: None,
             first_run_done: false,
         }
     }
@@ -164,6 +167,7 @@ pub fn load(path: &Path) -> Settings {
         watermark: flag(&t, "watermark", false),
         watermark_text: text(&t, "watermark_text").unwrap_or_default(),
         updates: flag(&t, "updates", d.updates),
+        update_checked: text(&t, "update_checked"),
         first_run_done: flag(&t, "first_run_done", false),
     }
 }
@@ -193,6 +197,9 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
     put("watermark", s.watermark.into());
     put("watermark_text", s.watermark_text.clone().into());
     put("updates", s.updates.into());
+    if let Some(c) = &s.update_checked {
+        put("update_checked", c.clone().into());
+    }
     put("first_run_done", s.first_run_done.into());
 
     let mut rec = Table::new();
@@ -300,6 +307,7 @@ mod tests {
             watermark: true,
             watermark_text: "Pro: Žofie \"Ž\"".into(),
             updates: false,
+            update_checked: Some("2026-12-23 15:04".into()),
             first_run_done: true,
         };
         let nested = t.0.join("new").join("settings.toml");

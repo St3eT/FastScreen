@@ -7,9 +7,11 @@ use sha2::{Digest, Sha256};
 use super::{Error, Result};
 use crate::update::{Asset, LIMIT};
 
-/// File of a release made for this system. Releases do not have it yet, so the
-/// previews are not offered updates.
-pub const ASSET: &str = if cfg!(target_os = "macos") { "FastScreen-macos" } else { "FastScreen-linux" };
+/// File of a release made for this system.
+pub const ASSET: &str = if cfg!(target_os = "macos") { "FastScreen-macos.zip" } else { "FastScreen-linux-x86_64.tar.gz" };
+/// Whether a new version can take the place of the running one. The previews
+/// only tell about it.
+pub const REPLACES_ITSELF: bool = false;
 
 /// The tag and files in GitHub's description of a release.
 pub fn release(json: &str) -> Option<(String, Vec<Asset>)> {

@@ -2,7 +2,7 @@
   <img src="assets/icon.png" width="96" alt="">
   <h1>Fastscreen</h1>
   <p><b>Select an area. Save a screenshot, or record a video of it.</b></p>
-  <p><a href="https://github.com/St3eT/Fastscreen/releases/latest">Download for Windows</a></p>
+  <p><a href="https://github.com/St3eT/FastScreen/releases/latest">Download for Windows</a></p>
 </div>
 
 ![Selected area with the toolbar and video options](docs/images/select.png)
@@ -21,7 +21,7 @@
 
 ## Getting started
 
-1. Download `fastscreen.exe` from the [latest release](https://github.com/St3eT/Fastscreen/releases/latest) and put it where you want to keep it.
+1. Download `fastscreen.exe` from the [latest release](https://github.com/St3eT/FastScreen/releases/latest) and put it where you want to keep it.
 2. Run it. The program is not signed, so Windows may show a warning: choose **More info**, then **Run anyway**.
 3. Press **PrtSc** or click the lightning icon near the clock.
 

@@ -118,13 +118,21 @@ fn close(a: i64, b: i64, by: i64, what: &str) {
 
 #[test]
 fn cut_keeps_exactly_the_chosen_pictures() {
-    for (name, size, sound) in [("small", (322, 182), true), ("full", (1920, 1080), true), ("silent", (320, 180), false)] {
+    let exact = (31 * FRAME, 70 * FRAME);
+    // Rounded to either side.
+    let (early, late) = ((exact.0 - 40, exact.1 + 40), (exact.0 + 40, exact.1 - 40));
+    for (name, size, sound, part) in [
+        ("small", (322, 182), true, early),
+        ("full", (1920, 1080), true, exact),
+        ("silent", (320, 180), false, late),
+        ("silent2", (320, 180), false, early),
+    ] {
         let path = video(name, size, sound);
         let out = path.with_extension("cut.mp4");
         let progress = Progress::default();
-        cut(&path, &out, (31 * FRAME + 5, 70 * FRAME), &progress).unwrap();
+        cut(&path, &out, part, &progress).unwrap();
         let (pictures, length) = greys(&out);
-        close(pictures.len() as i64, 39, 1, name);
+        assert_eq!(pictures.len(), 39, "{name}");
         close(length, 39 * FRAME, 2 * FRAME, name);
         close(pictures[0].0, grey(31), 4, name);
         close(pictures.last().unwrap().0, grey(69), 4, name);
@@ -213,4 +221,26 @@ fn gif_has_the_chosen_length() {
     assert!(frames > 3, "{frames}");
     std::fs::remove_file(&path).unwrap();
     std::fs::remove_file(&out).unwrap();
+}
+
+/// A video in place of a camera, because the computer may have none.
+#[test]
+fn camera_pictures_are_the_right_way_up() {
+    use fastscreen::platform::camera::{Camera, cameras};
+    let path = video("camera", (640, 480), false);
+    let id = path.to_string_lossy().into_owned();
+    // No other test here reads the environment.
+    unsafe { std::env::set_var("FASTSCREEN_CAMERA", &id) };
+    assert!(cameras().iter().any(|(i, _)| *i == id));
+    let mut camera = Camera::open(&id).unwrap();
+    for i in 0..90 {
+        let image = camera.read().unwrap();
+        assert_eq!((image.w, image.h), (640, 480));
+        close(i64::from(image.bgra[image.bgra.len() - 4]), grey(i), 4, "picture");
+        assert!(image.bgra[0] < 25);
+    }
+    assert!(camera.read().is_err(), "the end is an error");
+    assert!(Camera::open("not connected").is_err());
+    drop(camera);
+    std::fs::remove_file(&path).unwrap();
 }

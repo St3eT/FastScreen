@@ -163,6 +163,9 @@ fn cut_with(from: &Path, to: &Path, (start, end): (i64, i64), progress: &Progres
         let (mut video_done, mut audio_done) = (false, audio.is_none());
         // Waits here until the next picture says how long it was shown.
         let mut held: Option<(i64, IMFSample)> = None;
+        // Times in files are rounded, so a neighbour can seem to belong to the part for a moment.
+        let moment = source.frame_length() / 4;
+        let mut written = false;
         while !(video_done && audio_done) {
             if progress.stopped() {
                 return Err("stopped".into());
@@ -173,11 +176,13 @@ fn cut_with(from: &Path, to: &Path, (start, end): (i64, i64), progress: &Progres
             let is_video = native.GetGUID(&MF_MT_MAJOR_TYPE)? == MFMediaType_Video;
             let ended = flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 || at >= end;
             if is_video {
-                let put = |held: &mut Option<(i64, IMFSample)>, until: i64| -> Res<()> {
+                let mut put = |held: &mut Option<(i64, IMFSample)>, until: i64| -> Res<()> {
                     if let Some((at, s)) = held.take()
-                        && until > start
+                        && until - at.max(start) > moment
                     {
-                        let at = at.max(start);
+                        // Nothing may be missing at the beginning.
+                        let at = if written { at } else { start };
+                        written = true;
                         s.SetSampleTime(at - start)?;
                         s.SetSampleDuration(until - at)?;
                         writer.WriteSample(video, &s)?;

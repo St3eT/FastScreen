@@ -113,3 +113,7 @@ cargo test --lib
 ```
 
 FastScreen is written in Rust. On Windows it uses the video encoder of the system, so there is nothing else to install. On Linux it uses GStreamer. The code also builds on a Mac, but nobody has run it there yet, so there is no download for it.
+
+## License
+
+[MIT](LICENSE)

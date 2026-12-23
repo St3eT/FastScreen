@@ -20,4 +20,5 @@ Approved in one go ("do everything proposed"). Windows comes first; Linux and Ma
    by the brightness Windows uses for ordinary content.
 6. **Upload: no.** The owner decided on 2026-12-23 that FastScreen uploads
    nothing. Pictures and videos stay on the computer.
-7. **Licence and signature** wait for the owner's decisions.
+7. **Licence: MIT**, decided on 2026-12-23. **Signature** waits for the
+   owner's decision.

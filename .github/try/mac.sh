@@ -18,4 +18,3 @@ say "files: $(find ~/Pictures/FastScreen ~/Movies/FastScreen -type f -size +1k 2
 say "video: $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 ~/Movies/FastScreen/*.mp4 2>&1 | tr '\n' ' ')"
 kill $pid; sleep 1
 say "log: $(tail -20 ~/Library/Logs/FastScreen.log | tr '\n' '|')"
-bash .github/try/show.sh $out/try-*.png ~/Pictures/FastScreen/*.png

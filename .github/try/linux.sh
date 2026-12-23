@@ -24,7 +24,7 @@ shot end
 say "alive: $(kill -0 $pid && echo yes || echo no)"
 say "files: $(find ~/Pictures/FastScreen ~/Videos/FastScreen -type f -size +1k 2>&1 | tr '\n' ' ')"
 say "video: $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 ~/Videos/FastScreen/*.mp4 2>&1 | tr '\n' ' ')"
-kill $pid; sleep 1
+gdb -p $pid -batch -ex "thread apply all bt 12" 2>/dev/null | grep -E "^Thread|^#" | cut -c1-110 | head -60 > /tmp/bt; say "stack: $(tr "\n" "|" < /tmp/bt)"
+kill $pid; sleep 2
 say "ended: $(kill -0 $pid 2>/dev/null && echo no || echo yes)"
 say "log: $(cat $XDG_STATE_HOME/fastscreen/fastscreen.log | tail -20 | tr '\n' '|')"
-bash .github/try/show.sh $out/try-*.png ~/Pictures/FastScreen/*.png ~/Videos/FastScreen/*.mp4

@@ -37,7 +37,7 @@ pub fn ask(question: Question, monitor: MonitorInfo, answer: impl FnOnce(usize, 
     let w = s(WIDTH) as i32;
     let m = monitor.rect;
     let place = Rect { x: m.x + (m.w - w) / 2, y: m.y + (m.h - h) / 2, w, h };
-    Window::create(Kind::Dialog, "Fastscreen", place, monitor.scale, Box::new(Dialog { question, answer: Some(Box::new(answer)) }))
+    Window::create(Kind::Dialog, "FastScreen", place, monitor.scale, Box::new(Dialog { question, answer: Some(Box::new(answer)) }))
 }
 
 impl Dialog {

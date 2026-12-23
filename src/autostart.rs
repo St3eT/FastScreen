@@ -9,7 +9,7 @@ use windows::core::{HSTRING, PCWSTR, Result, w};
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 /// Where Task Manager keeps what the user switched off.
 const APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run");
-const NAME: PCWSTR = w!("Fastscreen");
+const NAME: PCWSTR = w!("FastScreen");
 
 fn run_command(exe: &Path) -> String {
     format!("\"{}\" --background", exe.display())

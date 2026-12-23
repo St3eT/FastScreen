@@ -35,7 +35,7 @@ use crate::ui::window::{Window, refresh_all};
 use crate::win::{self, MonitorInfo};
 use crate::{autostart, clipboard, controls, dialog, hotkey, overlay};
 
-pub const MAIN_CLASS: PCWSTR = w!("FastscreenMain");
+pub const MAIN_CLASS: PCWSTR = w!("FastScreenMain");
 /// A second copy of the program was started.
 pub const WM_SECOND: u32 = WM_APP + 2;
 const WM_QUEUE: u32 = WM_APP + 3;
@@ -136,7 +136,7 @@ pub fn run(background: bool) -> Result<()> {
         let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: module, lpszClassName: MAIN_CLASS, ..Default::default() };
         RegisterClassW(&class);
         // Hidden but not message-only, so it hears about theme and display changes.
-        let window = CreateWindowExW(WS_EX_TOOLWINDOW, MAIN_CLASS, w!("Fastscreen"), WS_POPUP, 0, 0, 0, 0, None, None, Some(module), None)?;
+        let window = CreateWindowExW(WS_EX_TOOLWINDOW, MAIN_CLASS, w!("FastScreen"), WS_POPUP, 0, 0, 0, 0, None, None, Some(module), None)?;
         MAIN.store(window.0 as isize, Ordering::SeqCst);
         tray::show(window, false);
         if let Err(e) = autostart::repair_path() {

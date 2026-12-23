@@ -54,7 +54,7 @@ thread_local! {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Window(pub HWND);
 
-const CLASS: PCWSTR = w!("FastscreenWindow");
+const CLASS: PCWSTR = w!("FastScreenWindow");
 
 fn module() -> HINSTANCE {
     unsafe { GetModuleHandleW(None) }.map(Into::into).unwrap_or_default()
@@ -66,10 +66,14 @@ pub fn load_icon(id: u16, size: i32) -> HICON {
     icon.map(|h| HICON(h.0)).unwrap_or_default()
 }
 
+/// Development builds can take pictures of the program, next to a running one.
+pub fn taking_pictures() -> bool {
+    cfg!(debug_assertions) && std::env::var_os("FASTSCREEN_VISIBLE").is_some()
+}
+
 /// No window of ours may appear in a recording.
 pub fn hide_from_capture(window: HWND) {
-    // Development builds can switch this off to take pictures of the program.
-    if !(cfg!(debug_assertions) && std::env::var_os("FASTSCREEN_VISIBLE").is_some()) {
+    if !taking_pictures() {
         unsafe {
             let _ = SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE);
         }

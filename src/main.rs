@@ -1,6 +1,6 @@
 #![windows_subsystem = "windows"]
 
-use fastscreen::{app, log::log, win};
+use fastscreen::{app, log::log, ui::window::taking_pictures, win};
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Threading::CreateMutexW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -12,8 +12,8 @@ fn main() {
     win::set_dpi_awareness();
     unsafe {
         // Held until the program ends.
-        let _only = CreateMutexW(None, false, w!(r"Local\FastscreenInstance"));
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        let _only = CreateMutexW(None, false, w!(r"Local\FastScreenInstance"));
+        if GetLastError() == ERROR_ALREADY_EXISTS && !taking_pictures() {
             if !background && let Ok(first) = FindWindowW(app::MAIN_CLASS, None) {
                 let mut process = 0;
                 GetWindowThreadProcessId(first, Some(&mut process));

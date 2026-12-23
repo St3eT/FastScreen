@@ -1,6 +1,6 @@
 <div align="center">
   <img src="assets/icon.png" width="96" alt="">
-  <h1>Fastscreen</h1>
+  <h1>FastScreen</h1>
   <p><b>Select an area. Save a screenshot, or record a video of it.</b></p>
   <p><a href="https://github.com/St3eT/FastScreen/releases/latest">Download for Windows</a></p>
 </div>
@@ -21,13 +21,13 @@
 
 ## Getting started
 
-1. Download `fastscreen.exe` from the [latest release](https://github.com/St3eT/FastScreen/releases/latest) and put it where you want to keep it.
+1. Download `FastScreen.exe` from the [latest release](https://github.com/St3eT/FastScreen/releases/latest) and put it where you want to keep it.
 2. Run it. The program is not signed, so Windows may show a warning: choose **More info**, then **Run anyway**.
 3. Press **PrtSc** or click the lightning icon near the clock.
 
 It is made for Windows 11 and Windows 10 version 2004 or newer. So far it has only been tested on Windows 11.
 
-If another program already uses PrtSc, Fastscreen offers a different shortcut.
+If another program already uses PrtSc, FastScreen offers a different shortcut.
 
 ## Shortcuts
 
@@ -45,7 +45,7 @@ A left click on the tray icon opens the selection. A right click opens the menu.
 
 ![Settings in the dark and light appearance](docs/images/settings.png)
 
-Files go to `Pictures\Fastscreen` and `Videos\Fastscreen` unless you choose other folders.
+Files go to `Pictures\FastScreen` and `Videos\FastScreen` unless you choose other folders.
 
 ## Known limits
 
@@ -63,4 +63,4 @@ cargo build --release
 cargo test --lib
 ```
 
-Fastscreen is written in Rust and uses the video encoder built into Windows, so there is nothing else to install.
+FastScreen is written in Rust and uses the video encoder built into Windows, so there is nothing else to install.

@@ -47,7 +47,7 @@ pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], options: RecordOption
         show_options: false,
         microphones: Vec::new(),
     };
-    Window::create(Kind::Overlay, "Fastscreen", Rect { x, y, w, h }, 1.0, Box::new(view))
+    Window::create(Kind::Overlay, "FastScreen", Rect { x, y, w, h }, 1.0, Box::new(view))
 }
 
 fn area(r: Rect) -> R {

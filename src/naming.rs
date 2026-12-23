@@ -15,7 +15,7 @@ pub struct LocalTime {
 /// First name for `t` in `dir` that no file uses yet.
 pub fn free_path(dir: &Path, t: LocalTime, ext: &str) -> PathBuf {
     let stem = format!(
-        "Fastscreen_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
+        "FastScreen_{:04}-{:02}-{:02}_{:02}-{:02}-{:02}",
         t.year, t.month, t.day, t.hour, t.minute, t.second
     );
     let mut path = dir.join(format!("{stem}.{ext}"));
@@ -43,6 +43,6 @@ mod tests {
             seen.push(p.file_name().unwrap().to_str().unwrap().to_owned());
         }
         std::fs::remove_dir_all(&dir).unwrap();
-        assert_eq!(seen, ["Fastscreen_2026-12-23_14-05-33.png", "Fastscreen_2026-12-23_14-05-33_2.png", "Fastscreen_2026-12-23_14-05-33_3.png"]);
+        assert_eq!(seen, ["FastScreen_2026-12-23_14-05-33.png", "FastScreen_2026-12-23_14-05-33_2.png", "FastScreen_2026-12-23_14-05-33_3.png"]);
     }
 }

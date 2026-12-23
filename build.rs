@@ -3,8 +3,8 @@ fn main() {
     winresource::WindowsResource::new()
         .set_icon_with_id("assets/fastscreen.ico", "1")
         .set_icon_with_id("assets/recording.ico", "2")
-        .set("ProductName", "Fastscreen")
-        .set("FileDescription", "Fastscreen")
+        .set("ProductName", "FastScreen")
+        .set("FileDescription", "FastScreen")
         .compile()
         .expect("the Windows resource compiler is available");
 }

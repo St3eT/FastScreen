@@ -103,13 +103,13 @@ impl Frame {
             let class = WNDCLASSW {
                 lpfnWndProc: Some(frame_procedure),
                 hInstance: module,
-                lpszClassName: w!("FastscreenFrame"),
+                lpszClassName: w!("FastScreenFrame"),
                 hbrBackground: CreateSolidBrush(COLORREF(0x003A_30E5)),
                 ..Default::default()
             };
             RegisterClassW(&class);
             let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-            let hwnd = CreateWindowExW(ex, w!("FastscreenFrame"), w!(""), WS_POPUP, l, t, r - l, b - t, None, None, Some(module), None)?;
+            let hwnd = CreateWindowExW(ex, w!("FastScreenFrame"), w!(""), WS_POPUP, l, t, r - l, b - t, None, None, Some(module), None)?;
             SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
             hide_from_capture(hwnd);
             let shape = CreateRectRgn(0, 0, r - l, b - t);
@@ -165,7 +165,7 @@ impl Controls {
         let h = s(44.0);
         let (x, y) = toolbar_position(region, (w as i32, h as i32), monitor.rect);
         let place = Rect { x, y, w: w as i32, h: h as i32 };
-        let panel = Window::create(Kind::Floating, "Fastscreen", place, monitor.scale, Box::new(Panel { watch }))?;
+        let panel = Window::create(Kind::Floating, "FastScreen", place, monitor.scale, Box::new(Panel { watch }))?;
         panel.set_timer(200);
         Ok(Controls { _frame: Frame::show(region, monitor).ok(), panel })
     }
@@ -224,7 +224,7 @@ struct Countdown {
 pub fn countdown(region: Rect, monitor: MonitorInfo, seconds: u32) -> Result<Window> {
     let side = (110.0 * monitor.scale) as i32;
     let place = Rect { x: region.x + (region.w - side) / 2, y: region.y + (region.h - side) / 2, w: side, h: side };
-    let w = Window::create(Kind::Floating, "Fastscreen", place, monitor.scale, Box::new(Countdown { left: seconds }))?;
+    let w = Window::create(Kind::Floating, "FastScreen", place, monitor.scale, Box::new(Countdown { left: seconds }))?;
     w.set_timer(1000);
     Ok(w)
 }

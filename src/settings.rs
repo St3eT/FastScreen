@@ -65,7 +65,7 @@ pub struct Settings {
     pub hotkey: Hotkey,
     pub image_format: ImageFormat,
     pub jpeg_quality: u8,
-    /// `None` means Pictures\Fastscreen and Videos\Fastscreen.
+    /// `None` means Pictures\FastScreen and Videos\FastScreen.
     pub image_dir: Option<PathBuf>,
     pub video_dir: Option<PathBuf>,
     pub record: RecordOptions,

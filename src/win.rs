@@ -74,19 +74,19 @@ fn known_folder(id: &GUID) -> Option<PathBuf> {
 }
 
 pub fn default_image_dir() -> PathBuf {
-    known_folder(&FOLDERID_Pictures).unwrap_or_default().join("Fastscreen")
+    known_folder(&FOLDERID_Pictures).unwrap_or_default().join("FastScreen")
 }
 
 pub fn default_video_dir() -> PathBuf {
-    known_folder(&FOLDERID_Videos).unwrap_or_default().join("Fastscreen")
+    known_folder(&FOLDERID_Videos).unwrap_or_default().join("FastScreen")
 }
 
 pub fn settings_file() -> PathBuf {
-    known_folder(&FOLDERID_RoamingAppData).unwrap_or_default().join("Fastscreen").join("settings.toml")
+    known_folder(&FOLDERID_RoamingAppData).unwrap_or_default().join("FastScreen").join("settings.toml")
 }
 
 pub fn log_file() -> PathBuf {
-    known_folder(&FOLDERID_LocalAppData).unwrap_or_default().join("Fastscreen").join("fastscreen.log")
+    known_folder(&FOLDERID_LocalAppData).unwrap_or_default().join("FastScreen").join("fastscreen.log")
 }
 
 /// Gives memory that is not needed while idle back to Windows.

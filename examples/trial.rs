@@ -101,7 +101,7 @@ fn signal_window(x: i32, y: i32) -> Res<()> {
         RegisterClassW(&class);
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE,
-            w!("trial"), w!("Fastscreen trial"), WS_POPUP, x, y, 640, 360, None, None, Some(hinst), None,
+            w!("trial"), w!("FastScreen trial"), WS_POPUP, x, y, 640, 360, None, None, Some(hinst), None,
         )?;
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let mut shown = false;

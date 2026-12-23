@@ -46,7 +46,7 @@ pub fn show(window: HWND, recording: bool) {
     d.uCallbackMessage = WM_TRAY;
     let size = unsafe { GetSystemMetrics(SM_CXSMICON) };
     d.hIcon = load_icon(if recording { 2 } else { 1 }, size);
-    copy("Fastscreen", &mut d.szTip);
+    copy("FastScreen", &mut d.szTip);
     unsafe {
         if !Shell_NotifyIconW(NIM_MODIFY, &d).as_bool() {
             let _ = Shell_NotifyIconW(NIM_ADD, &d);

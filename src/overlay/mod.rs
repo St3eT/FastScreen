@@ -506,6 +506,7 @@ impl Overlay {
             let clamped = (at.0.clamp(sel.x, sel.right()), at.1.clamp(sel.y, sel.bottom()));
             if ui.input.pressed && !ui.over_control {
                 match (hit, self.tool) {
+                    (Hit::Inside, Some(Tool::Text)) if self.drawing.grab_text(at, near) => {}
                     (Hit::Inside, Some(tool)) => self.drawing.press(tool, at, Style { color: self.color, size: self.size, scale: ui.scale }),
                     (Hit::Inside, None) if self.drawing.grab(at, near) => {}
                     (Hit::Outside, _) => self.drawing.finish(),
@@ -538,6 +539,7 @@ impl Overlay {
             ui.pointer = match self.model.hit(at, reach) {
                 Hit::Outside if !self.drawing.is_empty() => Pointer::Arrow,
                 Hit::Outside => Pointer::Cross,
+                Hit::Inside if self.tool == Some(Tool::Text) && self.drawing.can_grab_text(at, near) => Pointer::Move,
                 Hit::Inside if self.tool.is_some() => Pointer::Cross,
                 Hit::Inside => Pointer::Move,
                 Hit::Edge { x: 0, .. } => Pointer::SizeNS,

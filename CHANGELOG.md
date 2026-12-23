@@ -2,6 +2,10 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.5.1
+
+- A text can be moved right after you type it, and any time later, without turning the text tool off first: just drag it.
+
 ## 1.5.0
 
 - Preview for Mac with macOS 15 or newer: screenshots, drawing and video with sound. **It has only been tested automatically, not by a person on a real Mac**, so please report what does not work. How to start it is in the README.

@@ -228,8 +228,30 @@ impl Drawing {
     pub fn grab(&mut self, p: (i32, i32), reach: f32) -> bool {
         self.finish();
         let Some(i) = self.under(p, reach) else { return false };
+        self.start_moving(i, p);
+        true
+    }
+
+    fn start_moving(&mut self, i: usize, p: (i32, i32)) {
         self.before = self.shapes.clone();
         self.busy = Busy::Moving(i, p);
+    }
+
+    /// The text under the mouse, also the one being typed once it has letters.
+    fn text_under(&self, p: (i32, i32), reach: f32) -> Option<usize> {
+        let is_text = |s: &Shape| matches!(&s.kind, Kind::Text { text, .. } if !text.trim().is_empty());
+        self.shapes.iter().rposition(|s| is_text(s) && s.is_near(p, reach))
+    }
+
+    pub fn can_grab_text(&self, p: (i32, i32), reach: f32) -> bool {
+        !self.dragging() && self.text_under(p, reach).is_some()
+    }
+
+    /// Starts moving the text under the mouse, for when the text tool is chosen.
+    pub fn grab_text(&mut self, p: (i32, i32), reach: f32) -> bool {
+        let Some(i) = self.text_under(p, reach) else { return false };
+        self.finish();
+        self.start_moving(i, p);
         true
     }
 
@@ -632,6 +654,36 @@ mod tests {
         assert!((3..=4).contains(&line.1) && (16..=17).contains(&marker.1), "{line:?} {marker:?}");
         assert!(marker.0 > yellow + 100 && marker.0 < 200);
         assert!(row(Tool::Line, 2).1 >= 9);
+    }
+
+    #[test]
+    fn text_can_be_moved_while_the_text_tool_is_chosen() {
+        let place = |d: &Drawing| d.shapes().iter().map(|s| if let Kind::Text { at, .. } = s.kind { at } else { (-1, -1) }).collect::<Vec<_>>();
+        let mut d = Drawing::default();
+        drag(&mut d, Tool::Frame, (5, 5), (190, 95));
+        d.press(Tool::Text, (20, 50), STYLE);
+        // A text without letters is not there yet.
+        assert!(!d.grab_text((21, 50), 4.0));
+        assert!(d.typing());
+        "Hello".chars().for_each(|c| d.type_char(c));
+        // It does not need to be finished first.
+        assert!(d.can_grab_text((25, 50), 4.0));
+        assert!(d.grab_text((25, 50), 4.0));
+        assert!(!d.typing());
+        d.moved((55, 60), &picture());
+        d.release();
+        assert_eq!(place(&d), [(-1, -1), (50, 60)]);
+        // Again after it is finished.
+        assert!(d.grab_text((55, 60), 4.0));
+        d.moved((60, 40), &picture());
+        d.release();
+        assert_eq!(place(&d), [(-1, -1), (55, 40)]);
+        // Other shapes stay, so that a text can start on them.
+        assert!(!d.can_grab_text((5, 30), 4.0));
+        assert!(!d.grab_text((5, 30), 4.0));
+        d.undo();
+        d.undo();
+        assert_eq!(place(&d), [(-1, -1), (20, 50)]);
     }
 
     #[test]

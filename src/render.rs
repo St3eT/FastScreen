@@ -155,7 +155,9 @@ impl Pixels {
     /// The part of `a` that may be drawn to.
     fn visible(&self, a: Area) -> Area {
         let all = Area { left: 0, top: 0, right: self.width as i32, bottom: self.height as i32 };
-        self.clips.iter().fold(a.within(all), |a, c| a.within(*c))
+        let a = self.clips.iter().fold(a.within(all), |a, c| a.within(*c));
+        // An empty area may lie outside, where there are no rows to take.
+        if a.is_empty() { Area { left: 0, top: 0, right: 0, bottom: 0 } } else { a }
     }
 
     fn row(&mut self, y: i32, left: i32, right: i32) -> &mut [[u8; 4]] {
@@ -538,6 +540,18 @@ mod tests {
             c.text(far, "text", Font::Text, 13.0, Align::Left, 0xFFFFFF);
         });
         assert_eq!(extent(&p), None);
+    }
+
+    #[test]
+    fn shapes_beside_the_last_row_are_harmless() {
+        for beside in [R::new(60.0, 30.0, 9.0, 20.0), R::new(-60.0, 30.0, 9.0, 20.0), R::new(5.0, 90.0, 9.0, 20.0)] {
+            let p = picture(|c| {
+                c.fill(beside, 0xFFFFFF, 1.0);
+                c.fill_round(beside, 3.0, 0xFFFFFF);
+                c.text(beside, "text", Font::Text, 13.0, Align::Left, 0xFFFFFF);
+            });
+            assert_eq!(extent(&p), None);
+        }
     }
 
     #[test]

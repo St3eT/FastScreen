@@ -22,7 +22,7 @@ jobs:
           - os: windows-latest
             features: software
           - os: ubuntu-24.04
-          - os: macos-latest
+          - os: macos-15-intel
     runs-on: ${{ matrix.os }}
     defaults:
       run:

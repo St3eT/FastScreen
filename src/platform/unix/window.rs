@@ -146,13 +146,14 @@ pub(super) fn tick(now: Instant) {
 }
 
 pub(super) fn create_waiting(events: &ActiveEventLoop) {
-    for w in WAITING.take() {
-        let id = w.id;
-        match Host::create(events, w) {
-            Ok(h) => OPEN.with_borrow_mut(|o| o.push(Rc::new(h))),
+    for mut w in WAITING.take() {
+        match open(events, &w) {
+            Ok((window, canvas)) => OPEN.with_borrow_mut(|o| o.push(Rc::new(Host::new(window, canvas, w)))),
             Err(e) => {
                 log(&format!("window: {e}"));
-                id.destroy();
+                shell::end_timer(w.id.0);
+                // As if the user closed it, so that nothing waits for it.
+                w.view.closed();
             }
         }
     }
@@ -196,38 +197,43 @@ fn monitor(events: &ActiveEventLoop, r: Rect) -> winit::window::Fullscreen {
     winit::window::Fullscreen::Borderless(found)
 }
 
+fn open(events: &ActiveEventLoop, w: &Waiting) -> Result<(Rc<winit::window::Window>, Canvas)> {
+    let r = w.rect;
+    let mut a = winit::window::Window::default_attributes()
+        .with_title(&w.title)
+        .with_position(place(r).0)
+        .with_inner_size(place(r).1)
+        .with_resizable(false)
+        .with_decorations(w.kind == Kind::Dialog)
+        .with_active(w.kind != Kind::Floating)
+        .with_content_protected(!crate::ui::window::taking_pictures());
+    if w.kind != Kind::Dialog {
+        a = a.with_window_level(WindowLevel::AlwaysOnTop);
+        #[cfg(target_os = "linux")]
+        {
+            // A window manager would keep it off the panels. Without one it
+            // could not get the keyboard on Wayland, so there it is full screen.
+            use winit::platform::x11::WindowAttributesExtX11;
+            let full = w.kind == Kind::Overlay && crate::platform::portal::is_wayland();
+            a = if full { a.with_fullscreen(Some(monitor(events, r))) } else { a.with_override_redirect(true) };
+        }
+    }
+    let window = Rc::new(events.create_window(a).map_err(Error::other)?);
+    #[cfg(target_os = "macos")]
+    crate::platform::system::raise(&window, w.kind);
+    if w.kind != Kind::Floating {
+        window.focus_window();
+    }
+    window.request_redraw();
+    let canvas = canvas(&window)?;
+    Ok((window, canvas))
+}
+
 impl Host {
-    fn create(events: &ActiveEventLoop, w: Waiting) -> Result<Host> {
-        let r = w.rect;
-        let mut a = winit::window::Window::default_attributes()
-            .with_title(&w.title)
-            .with_position(place(r).0)
-            .with_inner_size(place(r).1)
-            .with_resizable(false)
-            .with_decorations(w.kind == Kind::Dialog)
-            .with_active(w.kind != Kind::Floating)
-            .with_content_protected(!crate::ui::window::taking_pictures());
-        if w.kind != Kind::Dialog {
-            a = a.with_window_level(WindowLevel::AlwaysOnTop);
-            #[cfg(target_os = "linux")]
-            {
-                // A window manager would keep it off the panels. Without one it
-                // could not get the keyboard on Wayland, so there it is full screen.
-                use winit::platform::x11::WindowAttributesExtX11;
-                let full = w.kind == Kind::Overlay && crate::platform::portal::is_wayland();
-                a = if full { a.with_fullscreen(Some(monitor(events, r))) } else { a.with_override_redirect(true) };
-            }
-        }
-        let window = Rc::new(events.create_window(a).map_err(Error::other)?);
-        #[cfg(target_os = "macos")]
-        crate::platform::system::raise(&window, w.kind);
-        if w.kind != Kind::Floating {
-            window.focus_window();
-        }
-        window.request_redraw();
-        Ok(Host {
+    fn new(window: Rc<winit::window::Window>, canvas: Canvas, w: Waiting) -> Host {
+        Host {
             id: w.id,
-            canvas: canvas(&window)?,
+            canvas,
             window,
             view: RefCell::new(w.view),
             state: RefCell::default(),
@@ -241,7 +247,7 @@ impl Host {
             focused: Cell::default(),
             #[cfg(target_os = "linux")]
             kind: w.kind,
-        })
+        }
     }
 
     /// Runs the view once. Events that arrive while it is running are dropped.

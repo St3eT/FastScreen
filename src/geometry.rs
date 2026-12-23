@@ -26,6 +26,14 @@ impl Rect {
     }
 }
 
+/// A window of another program.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowInfo {
+    /// Known only to the system.
+    pub handle: isize,
+    pub rect: Rect,
+}
+
 /// Why a selection cannot be recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordBlock {
@@ -54,6 +62,20 @@ pub fn can_record(r: Rect, monitors: &[Rect]) -> Result<usize, RecordBlock> {
         return Err(RecordBlock::TooSmall);
     }
     monitor_containing(r, monitors).ok_or(RecordBlock::MultipleMonitors)
+}
+
+/// Which part of a picture goes where in the video, so that all of it is seen
+/// and keeps its shape.
+pub fn letterbox((w, h): (u32, u32), (out_w, out_h): (u32, u32)) -> (Rect, Rect) {
+    let rect = |x: u32, y: u32, w: u32, h: u32| Rect { x: x as i32, y: y as i32, w: w as i32, h: h as i32 };
+    // One pixel more is left out, scaling would make everything soft.
+    if w >= out_w && h >= out_h && w - out_w <= 1 && h - out_h <= 1 {
+        return (rect(0, 0, out_w, out_h), rect(0, 0, out_w, out_h));
+    }
+    let scale = (f64::from(out_w) / f64::from(w)).min(f64::from(out_h) / f64::from(h));
+    let side = |v: u32, most: u32| ((f64::from(v) * scale).round() as u32).clamp(1, most);
+    let (fit_w, fit_h) = (side(w, out_w), side(h, out_h));
+    (rect(0, 0, w, h), rect((out_w - fit_w) / 2, (out_h - fit_h) / 2, fit_w, fit_h))
 }
 
 /// Size of the encoded video: scaled down to `max` if needed, always even.
@@ -118,6 +140,17 @@ mod tests {
 
     fn r(x: i32, y: i32, w: i32, h: i32) -> Rect {
         Rect { x, y, w, h }
+    }
+
+    #[test]
+    fn picture_of_another_size_is_seen_whole() {
+        let r = |x, y, w, h| Rect { x, y, w, h };
+        assert_eq!(letterbox((640, 360), (640, 360)), (r(0, 0, 640, 360), r(0, 0, 640, 360)));
+        assert_eq!(letterbox((641, 361), (640, 360)), (r(0, 0, 640, 360), r(0, 0, 640, 360)));
+        // Twice as large, wider, narrower.
+        assert_eq!(letterbox((1280, 720), (640, 360)), (r(0, 0, 1280, 720), r(0, 0, 640, 360)));
+        assert_eq!(letterbox((1280, 360), (640, 360)), (r(0, 0, 1280, 360), r(0, 90, 640, 180)));
+        assert_eq!(letterbox((100, 100), (640, 360)), (r(0, 0, 100, 100), r(140, 0, 360, 360)));
     }
 
     #[test]

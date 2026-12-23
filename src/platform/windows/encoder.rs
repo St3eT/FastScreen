@@ -4,13 +4,15 @@ use std::mem::ManuallyDrop;
 use std::path::Path;
 use std::sync::Once;
 
+use windows::Win32::Foundation::RECT;
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_RATIONAL;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::core::{GUID, HSTRING, Interface};
 
-use super::video::Source;
+use super::video::{Source, size};
+use crate::geometry::{Rect, letterbox};
 use crate::mixer::RATE;
 use crate::recorder::{Res, VideoConfig};
 use crate::timeline::SECOND;
@@ -24,12 +26,13 @@ pub struct Encoder {
     converter: Converter,
 }
 
-/// Crops nothing, scales if needed and turns BGRA into NV12 on the GPU.
+/// Scales if needed and turns BGRA into NV12 on the GPU.
 struct Converter {
     device: ID3D11VideoDevice,
     context: ID3D11VideoContext,
     enumerator: ID3D11VideoProcessorEnumerator,
     processor: ID3D11VideoProcessor,
+    size: (u32, u32),
 }
 
 pub(super) fn pair(high: u32, low: u32) -> u64 {
@@ -197,7 +200,10 @@ impl Converter {
             context.VideoProcessorSetOutputColorSpace(&processor, &bt709);
             // No "enhancements" from the graphics driver.
             context.VideoProcessorSetStreamAutoProcessingMode(&processor, 0, false);
-            Ok(Self { device, context, enumerator, processor })
+            // Black around a picture of another shape.
+            let black = D3D11_VIDEO_COLOR { Anonymous: D3D11_VIDEO_COLOR_0 { YCbCr: D3D11_VIDEO_COLOR_YCbCrA { Y: 16.0 / 255.0, Cb: 0.5, Cr: 0.5, A: 1.0 } } };
+            context.VideoProcessorSetOutputBackgroundColor(&processor, true, &black);
+            Ok(Self { device, context, enumerator, processor, size: c.size })
         }
     }
 
@@ -214,6 +220,11 @@ impl Converter {
             let mut output = None;
             self.device.CreateVideoProcessorOutputView(to, &self.enumerator, &desc, Some(&mut output))?;
             let output = output.ok_or("no output view")?;
+            // A recorded window can change its size.
+            let (source, place) = letterbox(size(from), self.size);
+            let rect = |r: Rect| RECT { left: r.x, top: r.y, right: r.right(), bottom: r.bottom() };
+            self.context.VideoProcessorSetStreamSourceRect(&self.processor, 0, true, Some(&rect(source)));
+            self.context.VideoProcessorSetStreamDestRect(&self.processor, 0, true, Some(&rect(place)));
             let mut stream = D3D11_VIDEO_PROCESSOR_STREAM { Enable: true.into(), pInputSurface: ManuallyDrop::new(input), ..Default::default() };
             let done = self.context.VideoProcessorBlt(&self.processor, &output, 0, std::slice::from_ref(&stream));
             ManuallyDrop::drop(&mut stream.pInputSurface);

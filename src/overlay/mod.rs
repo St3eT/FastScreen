@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use crate::app::{Msg, post};
 use crate::controls::{options_height, options_panel};
-use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, RecordBlock, can_record, toolbar_position, tools_position};
+use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, toolbar_position, tools_position};
 use crate::i18n::{t, tf};
 use crate::platform;
 use crate::recorder::microphones;
@@ -55,6 +55,8 @@ struct Overlay {
     /// Positions relative to the window.
     monitors: Vec<Rect>,
     scales: Vec<f32>,
+    /// Of other programs, the top one first.
+    windows: Vec<WindowInfo>,
     options: RecordOptions,
     show_options: bool,
     microphones: Vec<(String, String)>,
@@ -63,7 +65,7 @@ struct Overlay {
 /// A mouse position over nothing.
 const AWAY: (f32, f32) = (-1e6, -1e6);
 
-pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], settings: &Settings) -> platform::Result<Window> {
+pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo], settings: &Settings) -> platform::Result<Window> {
     let (x, y) = picture.origin;
     let (w, h) = (picture.w, picture.h);
     let view = Overlay {
@@ -77,6 +79,7 @@ pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], settings: &Settings) 
         watermark: Watermark::new(settings.watermark, &settings.watermark_text),
         monitors: monitors.iter().map(|m| Rect { x: m.rect.x - x, y: m.rect.y - y, ..m.rect }).collect(),
         scales: monitors.iter().map(|m| m.scale).collect(),
+        windows: windows.iter().map(|w| WindowInfo { rect: Rect { x: w.rect.x - x, y: w.rect.y - y, ..w.rect }, ..*w }).collect(),
         picture,
         options: settings.record.clone(),
         show_options: false,
@@ -96,6 +99,16 @@ impl Overlay {
         self.monitors.iter().position(|m| m.contains(middle)).unwrap_or(0)
     }
 
+    /// The window under the mouse.
+    fn under(&self, mouse: (f32, f32)) -> Option<&WindowInfo> {
+        self.windows.iter().find(|w| w.rect.contains((mouse.0 as i32, mouse.1 as i32)))
+    }
+
+    /// The window that is exactly selected.
+    fn chosen_window(&self, sel: Rect) -> Option<isize> {
+        self.windows.iter().find(|w| w.rect == sel).map(|w| w.handle)
+    }
+
     fn on_desktop(&self, r: Rect) -> Rect {
         Rect { x: r.x + self.picture.origin.0, y: r.y + self.picture.origin.1, ..r }
     }
@@ -110,6 +123,14 @@ impl Overlay {
         }
         let Some(sel) = self.model.selection() else {
             c.fill(all, 0, DIM);
+            // What a click would select.
+            if let (Some(w), Some(b)) = (self.under(ui.input.mouse), &self.bitmap) {
+                let r = area(w.rect);
+                c.clip(r);
+                c.image(b, all);
+                c.unclip();
+                c.stroke_round(r, 0.0, ui.s(3.0), ui.palette.accent);
+            }
             return;
         };
         let s = area(sel);
@@ -409,7 +430,7 @@ impl Overlay {
         if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[2], kind)
             && let Ok(m) = &allowed
         {
-            post(Msg::Record(place, *m));
+            post(Msg::Record(place, *m, self.chosen_window(sel)));
         }
         if ui.icon_button(slot(3), Some((Icon::Settings, p.text)), "", ButtonKind::Flat) {
             self.end_watermark();
@@ -489,7 +510,11 @@ impl Overlay {
             self.model.moved(at);
         }
         if ui.input.released {
+            let clicked = self.model.dragging() && self.model.selection().is_none();
             self.model.release();
+            if let Some(w) = self.under(ui.input.mouse).filter(|_| clicked).map(|w| w.rect) {
+                self.model.choose(w);
+            }
         }
         if !ui.over_control {
             ui.pointer = match self.model.hit(at, reach) {
@@ -547,7 +572,7 @@ impl Overlay {
         if ui.take_key(u32::from(b'R'), 0)
             && let Ok(m) = self.recordable(sel)
         {
-            post(Msg::Record(place, m));
+            post(Msg::Record(place, m, self.chosen_window(sel)));
         }
     }
 }
@@ -686,6 +711,7 @@ mod pictures {
             watermark,
             monitors: vec![desktop],
             scales: vec![1.0],
+            windows: Vec::new(),
             picture,
             options: RecordOptions::default(),
             show_options,

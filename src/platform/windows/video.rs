@@ -1,4 +1,4 @@
-//! Captures one monitor and keeps the latest picture of the chosen region.
+//! Captures one monitor or window and keeps its latest picture.
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -14,14 +14,21 @@ use windows_capture::frame::Frame;
 use windows_capture::graphics_capture_api::{GraphicsCaptureApi, InternalCaptureControl};
 use windows_capture::monitor::Monitor;
 use windows_capture::settings::*;
+use windows_capture::window::Window;
 
 use crate::geometry::Rect;
+use crate::log::log;
 use crate::recorder::{RecordError, Res};
 
+enum Target {
+    /// A region inside the monitor, in monitor pixels, and the size of the monitor.
+    Region(Rect, (u32, u32)),
+    /// All of it, whatever size it has just now.
+    Window,
+}
+
 struct Shared {
-    /// Region inside the monitor, in monitor pixels.
-    region: Rect,
-    screen: (u32, u32),
+    target: Target,
     gpu: Mutex<Option<(ID3D11Device, ID3D11Texture2D)>>,
     lost: AtomicBool,
 }
@@ -42,14 +49,17 @@ impl GraphicsCaptureApiHandler for Handler {
 
     fn on_frame_arrived(&mut self, frame: &mut Frame, control: InternalCaptureControl) -> Result<(), Self::Error> {
         let s = &self.0;
-        if (frame.width(), frame.height()) != s.screen {
-            s.lost.store(true, Ordering::SeqCst);
-            control.stop();
-            return Ok(());
-        }
-        let r = s.region;
+        let r = match s.target {
+            Target::Region(_, screen) if screen != (frame.width(), frame.height()) => {
+                s.lost.store(true, Ordering::SeqCst);
+                control.stop();
+                return Ok(());
+            }
+            Target::Region(r, _) => r,
+            Target::Window => Rect { x: 0, y: 0, w: frame.width() as i32, h: frame.height() as i32 },
+        };
         let mut gpu = s.gpu.lock().unwrap();
-        if gpu.is_none() {
+        if gpu.as_ref().is_none_or(|(_, t)| size(t) != (r.w as u32, r.h as u32)) {
             *gpu = Some((frame.device().clone(), texture(frame.device(), r.w as u32, r.h as u32)?));
         }
         if let Some((_, latest)) = &*gpu {
@@ -72,6 +82,13 @@ impl GraphicsCaptureApiHandler for Handler {
         self.0.lost.store(true, Ordering::SeqCst);
         Ok(())
     }
+}
+
+/// Width and height of a texture.
+pub(super) fn size(t: &ID3D11Texture2D) -> (u32, u32) {
+    let mut d = D3D11_TEXTURE2D_DESC::default();
+    unsafe { t.GetDesc(&mut d) };
+    (d.Width, d.Height)
 }
 
 fn texture(device: &ID3D11Device, width: u32, height: u32) -> Res<ID3D11Texture2D> {
@@ -100,7 +117,15 @@ pub struct Source {
 
 impl Source {
     /// `size` is the size of the video; a region one pixel larger is cropped to it.
-    pub fn start(monitor: isize, region: Rect, size: (u32, u32), cursor: bool, _fps: u32) -> Res<Self> {
+    pub fn start((monitor, window): (isize, Option<isize>), region: Rect, size: (u32, u32), cursor: bool, _fps: u32) -> Res<Self> {
+        if let Some(window) = window {
+            // Some windows cannot be captured alone.
+            let source = Self::capture(Window::from_raw_hwnd(window as *mut _), Target::Window, cursor);
+            match source {
+                Ok(source) => return Ok(source),
+                Err(e) => log(&format!("window not captured, recording its place: {e}")),
+            }
+        }
         let mut info = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         if !unsafe { GetMonitorInfoW(HMONITOR(monitor as *mut _), &mut info) }.as_bool() {
             return Err("the monitor is gone".into());
@@ -108,24 +133,27 @@ impl Source {
         let RECT { left, top, right, bottom } = info.rcMonitor;
         let unscaled = region.w - size.0 as i32 <= 1 && region.h - size.1 as i32 <= 1;
         let (w, h) = if unscaled { (size.0 as i32, size.1 as i32) } else { (region.w, region.h) };
-        let shared = Arc::new(Shared {
-            region: Rect { x: region.x - left, y: region.y - top, w, h },
-            screen: ((right - left) as u32, (bottom - top) as u32),
-            gpu: Mutex::new(None),
-            lost: AtomicBool::new(false),
-        });
+        let inside = Rect { x: region.x - left, y: region.y - top, w, h };
+        let target = Target::Region(inside, ((right - left) as u32, (bottom - top) as u32));
+        Self::capture(Monitor::from_raw_hmonitor(monitor as *mut _), target, cursor)
+    }
+
+    fn capture<T: TryInto<GraphicsCaptureItemType> + Send + 'static>(item: T, target: Target, cursor: bool) -> Res<Self> {
+        let is_window = matches!(target, Target::Window);
+        let shared = Arc::new(Shared { target, gpu: Mutex::new(None), lost: AtomicBool::new(false) });
         let cursor = match (GraphicsCaptureApi::is_cursor_settings_supported()?, cursor) {
             (false, _) => CursorCaptureSettings::Default,
             (true, true) => CursorCaptureSettings::WithCursor,
             (true, false) => CursorCaptureSettings::WithoutCursor,
         };
-        let border = if GraphicsCaptureApi::is_border_settings_supported()? {
+        // The border of Windows shows which window is recorded and follows it.
+        let border = if !is_window && GraphicsCaptureApi::is_border_settings_supported()? {
             DrawBorderSettings::WithoutBorder
         } else {
             DrawBorderSettings::Default
         };
         let settings = Settings::new(
-            Monitor::from_raw_hmonitor(monitor as *mut _),
+            item,
             cursor,
             border,
             SecondaryWindowSettings::Default,
@@ -149,10 +177,10 @@ impl Source {
         }
     }
 
-    /// Fails once the monitor is disconnected or changes its resolution.
+    /// Fails once the window is closed, or the monitor is disconnected or changes its resolution.
     pub fn check(&self) -> Res<()> {
         if self.shared.lost.load(Ordering::SeqCst) || self.control.as_ref().is_none_or(|c| c.is_finished()) {
-            return Err("the monitor was disconnected or changed".into());
+            return Err("what was recorded is gone or changed".into());
         }
         Ok(())
     }

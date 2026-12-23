@@ -99,6 +99,12 @@ impl Model {
         }
     }
 
+    /// Selects a whole window that was clicked.
+    pub fn choose(&mut self, r: Rect) {
+        let (a, b) = (clamp((r.x, r.y), self.desktop), clamp((r.right(), r.bottom()), self.desktop));
+        self.selection = from_drag(a, b).or(self.selection);
+    }
+
     pub fn release(&mut self) {
         self.drag = None;
     }
@@ -145,6 +151,15 @@ mod tests {
         let mut m = Model::new(DESK);
         drag(&mut m, (50, 50), (52, 51));
         assert_eq!(m.selection(), None);
+    }
+
+    #[test]
+    fn chosen_window_is_cut_to_the_desktop() {
+        let mut m = Model::new(DESK);
+        m.choose(Rect { x: -50, y: 700, w: 200, h: 300 });
+        assert_eq!(m.selection(), r(0, 700, 150, 100));
+        m.choose(Rect { x: 1200, y: 0, w: 200, h: 300 });
+        assert_eq!(m.selection(), r(0, 700, 150, 100));
     }
 
     #[test]

@@ -44,7 +44,8 @@ pub enum Msg {
     /// The colour and the size used last.
     DrawStyle(usize, usize),
     Watermark(bool, String),
-    Record(Rect, usize),
+    /// The area, its monitor and the window, when a whole window was chosen.
+    Record(Rect, usize, Option<isize>),
     Options(RecordOptions),
     Recorder(RecorderEvent),
     /// The editor saved a file, or why it could not.
@@ -116,6 +117,8 @@ struct App {
     overlay: Option<Window>,
     countdown: Option<Window>,
     target: Option<(Rect, MonitorInfo)>,
+    /// Recorded instead of the area.
+    target_window: Option<isize>,
     recorder: Option<Recorder>,
     controls: Option<controls::Controls>,
     settings_window: Option<(Window, Rc<RefCell<Draft>>)>,
@@ -162,6 +165,7 @@ pub fn run(background: bool, news: Option<News>) -> platform::Result<()> {
         overlay: None,
         countdown: None,
         target: None,
+        target_window: None,
         recorder: None,
         controls: None,
         settings_window: None,
@@ -259,7 +263,7 @@ impl App {
                 self.settings.watermark_text = text;
                 self.store();
             }
-            Msg::Record(r, monitor) => self.record_clicked(r, monitor),
+            Msg::Record(r, monitor, window) => self.record_clicked(r, monitor, window),
             Msg::Options(o) => {
                 self.settings.record = o;
                 self.store();
@@ -372,10 +376,11 @@ impl App {
 
     fn open_overlay(&mut self) {
         let began = system::now();
+        let windows = system::windows();
         let opened = system::grab().and_then(|p| {
             let p = Rc::new(p);
             self.picture = Some(p.clone());
-            overlay::open(p, &system::monitors(), &self.settings)
+            overlay::open(p, &system::monitors(), &windows, &self.settings)
         });
         match opened {
             Ok(w) => {
@@ -433,7 +438,7 @@ impl App {
         }
     }
 
-    fn record_clicked(&mut self, region: Rect, monitor: usize) {
+    fn record_clicked(&mut self, region: Rect, monitor: usize, window: Option<isize>) {
         if self.state != State::Selecting {
             return;
         }
@@ -446,16 +451,17 @@ impl App {
         }
         let _ = fs::remove_file(&path);
         self.target = Some((region, monitor));
+        self.target_window = window;
         self.input(Input::RecordClicked);
     }
 
     fn start_recording(&mut self) {
         let Some((region, monitor)) = self.target else { return };
         let path = free_path(&self.video_dir(), system::local_time(), "mp4");
-        let request = RecordRequest { region, monitor: monitor.handle, options: self.settings.record.clone(), path };
+        let request = RecordRequest { region, monitor: monitor.handle, window: self.target_window, options: self.settings.record.clone(), path };
         match Recorder::start(request, |e| post(Msg::Recorder(e))) {
             Ok(r) => {
-                match controls::Controls::show(region, monitor, r.watch()) {
+                match controls::Controls::show(region, monitor, r.watch(), self.target_window.is_none()) {
                     Ok(c) => self.controls = Some(c),
                     Err(e) => log(&format!("control panel: {e}")),
                 }

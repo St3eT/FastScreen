@@ -39,3 +39,8 @@ pub fn wait_for_process(id: u32, milliseconds: u32) {
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+
+/// Windows of other programs that can be recorded, the top one first. Not here yet.
+pub fn windows() -> Vec<crate::geometry::WindowInfo> {
+    Vec::new()
+}

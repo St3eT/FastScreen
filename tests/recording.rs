@@ -74,7 +74,7 @@ fn start(name: &str, monitor: usize, at: (i32, i32, i32, i32), options: RecordOp
     let _ = std::fs::remove_file(&path);
     let region = Rect { x: m.rect.x + at.0, y: m.rect.y + at.1, w: at.2, h: at.3 };
     let (tx, rx) = channel();
-    let r = Recorder::start(RecordRequest { region, monitor: m.handle, options, path: path.clone() }, move |e| {
+    let r = Recorder::start(RecordRequest { region, monitor: m.handle, window: None, options, path: path.clone() }, move |e| {
         let _ = tx.send(e);
     })
     .unwrap();

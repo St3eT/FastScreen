@@ -122,7 +122,8 @@ fn panel_widths(scale: f32) -> [f32; 4] {
 }
 
 impl Controls {
-    pub fn show(region: Rect, monitor: MonitorInfo, watch: Watch) -> Result<Controls> {
+    /// A recorded window has a border from the system instead of the frame.
+    pub fn show(region: Rect, monitor: MonitorInfo, watch: Watch, framed: bool) -> Result<Controls> {
         let s = |v: f32| (v * monitor.scale).round();
         let w = panel_widths(monitor.scale).iter().sum::<f32>() + 3.0 * s(4.0) + 2.0 * s(6.0);
         let h = s(44.0);
@@ -130,7 +131,7 @@ impl Controls {
         let place = Rect { x, y, w: w as i32, h: h as i32 };
         let panel = Window::create(Kind::Floating, "FastScreen", place, monitor.scale, Box::new(Panel { watch }))?;
         panel.set_timer(200);
-        Ok(Controls { _frame: frame(region, monitor).ok(), panel })
+        Ok(Controls { _frame: framed.then(|| frame(region, monitor).ok()).flatten(), panel })
     }
 }
 

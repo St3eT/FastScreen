@@ -29,6 +29,8 @@ pub struct RecordRequest {
     pub region: Rect,
     /// [`crate::geometry::MonitorInfo::handle`] of the monitor containing the region.
     pub monitor: isize,
+    /// Record this window wherever it goes. The region then only gives the size.
+    pub window: Option<isize>,
     pub options: RecordOptions,
     pub path: PathBuf,
 }
@@ -215,7 +217,7 @@ fn conclude(session: &Session, path: &Path, result: Res<()>, finalized: Res<()>)
 fn prepare(request: &RecordRequest) -> Res<(video::Source, encoder::Encoder)> {
     let o = &request.options;
     let (w, h) = video_size(request.region.w, request.region.h, MAX_VIDEO);
-    let source = video::Source::start(request.monitor, request.region, (w, h), o.cursor, o.fps)?;
+    let source = video::Source::start((request.monitor, request.window), request.region, (w, h), o.cursor, o.fps)?;
     let pixels = f64::from(w) * f64::from(h) * f64::from(o.fps);
     let (bits, audio_bytes) = match o.quality {
         Quality::High => (0.15, 24_000),

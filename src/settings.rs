@@ -1,0 +1,249 @@
+//! User settings, stored as TOML. One bad value never discards the others.
+
+use std::fs;
+use std::io;
+use std::path::{Path, PathBuf};
+
+use toml::{Table, Value};
+
+/// A setting stored as one of a few words.
+macro_rules! word_enum {
+    ($name:ident { $first:ident = $fw:literal $(, $rest:ident = $rw:literal)* }) => {
+        #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+        pub enum $name { #[default] $first $(, $rest)* }
+        impl $name {
+            fn word(self) -> &'static str {
+                match self { Self::$first => $fw $(, Self::$rest => $rw)* }
+            }
+            fn parse(s: &str) -> Self {
+                match s { $($rw => Self::$rest,)* _ => Self::$first }
+            }
+        }
+    };
+}
+
+word_enum!(Quality { Small = "small", High = "high" });
+word_enum!(ImageFormat { Png = "png", Jpeg = "jpeg" });
+word_enum!(ThemeChoice { System = "system", Light = "light", Dark = "dark" });
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RecordOptions {
+    pub quality: Quality,
+    pub fps: u32,
+    pub system_audio: bool,
+    /// Device id, `None` when the microphone is off.
+    pub microphone: Option<String>,
+    pub cursor: bool,
+    /// Seconds, 0 or 3.
+    pub countdown: u32,
+}
+
+impl Default for RecordOptions {
+    fn default() -> Self {
+        Self { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0 }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Hotkey {
+    /// `MOD_ALT` 1, `MOD_CONTROL` 2, `MOD_SHIFT` 4, `MOD_WIN` 8.
+    pub modifiers: u32,
+    pub vk: u32,
+}
+
+impl Default for Hotkey {
+    fn default() -> Self {
+        Self { modifiers: 0, vk: 0x2C } // PrtSc
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Settings {
+    /// `None` follows Windows.
+    pub language: Option<String>,
+    pub theme: ThemeChoice,
+    pub hotkey: Hotkey,
+    pub image_format: ImageFormat,
+    pub jpeg_quality: u8,
+    /// `None` means Pictures\Fastscreen and Videos\Fastscreen.
+    pub image_dir: Option<PathBuf>,
+    pub video_dir: Option<PathBuf>,
+    pub record: RecordOptions,
+    pub first_run_done: bool,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self {
+            language: None,
+            theme: ThemeChoice::System,
+            hotkey: Hotkey::default(),
+            image_format: ImageFormat::Png,
+            jpeg_quality: 90,
+            image_dir: None,
+            video_dir: None,
+            record: RecordOptions::default(),
+            first_run_done: false,
+        }
+    }
+}
+
+fn text(t: &Table, key: &str) -> Option<String> {
+    t.get(key).and_then(Value::as_str).filter(|s| !s.is_empty()).map(str::to_owned)
+}
+
+fn int(t: &Table, key: &str) -> Option<i64> {
+    t.get(key).and_then(Value::as_integer)
+}
+
+fn flag(t: &Table, key: &str, default: bool) -> bool {
+    t.get(key).and_then(Value::as_bool).unwrap_or(default)
+}
+
+pub fn load(path: &Path) -> Settings {
+    let Ok(bytes) = fs::read(path) else { return Settings::default() };
+    let Some(t) = String::from_utf8(bytes).ok().and_then(|s| s.parse::<Table>().ok()) else {
+        let _ = fs::rename(path, path.with_extension("toml.bad"));
+        return Settings::default();
+    };
+    let d = Settings::default();
+    let empty = Table::new();
+    let rec = t.get("record").and_then(Value::as_table).unwrap_or(&empty);
+    let hotkey = match (int(&t, "hotkey_modifiers"), int(&t, "hotkey_key")) {
+        (Some(m @ 0..=15), Some(k @ 1..=254)) => Hotkey { modifiers: m as u32, vk: k as u32 },
+        _ => d.hotkey,
+    };
+    Settings {
+        language: text(&t, "language"),
+        theme: ThemeChoice::parse(&text(&t, "theme").unwrap_or_default()),
+        hotkey,
+        image_format: ImageFormat::parse(&text(&t, "image_format").unwrap_or_default()),
+        jpeg_quality: int(&t, "jpeg_quality").map_or(d.jpeg_quality, |q| q.clamp(1, 100) as u8),
+        image_dir: text(&t, "image_dir").map(Into::into),
+        video_dir: text(&t, "video_dir").map(Into::into),
+        record: RecordOptions {
+            quality: Quality::parse(&text(rec, "quality").unwrap_or_default()),
+            fps: if int(rec, "fps") == Some(60) { 60 } else { 30 },
+            system_audio: flag(rec, "system_audio", d.record.system_audio),
+            microphone: text(rec, "microphone"),
+            cursor: flag(rec, "cursor", d.record.cursor),
+            countdown: if int(rec, "countdown") == Some(3) { 3 } else { 0 },
+        },
+        first_run_done: flag(&t, "first_run_done", false),
+    }
+}
+
+/// Writes through a temporary file, so a crash never leaves half a file.
+pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
+    let mut t = Table::new();
+    let mut put = |k: &str, v: Value| {
+        t.insert(k.into(), v);
+    };
+    let dir = |p: &PathBuf| Value::from(p.to_string_lossy().into_owned());
+    if let Some(l) = &s.language {
+        put("language", l.clone().into());
+    }
+    put("theme", s.theme.word().into());
+    put("hotkey_modifiers", i64::from(s.hotkey.modifiers).into());
+    put("hotkey_key", i64::from(s.hotkey.vk).into());
+    put("image_format", s.image_format.word().into());
+    put("jpeg_quality", i64::from(s.jpeg_quality).into());
+    if let Some(p) = &s.image_dir {
+        put("image_dir", dir(p));
+    }
+    if let Some(p) = &s.video_dir {
+        put("video_dir", dir(p));
+    }
+    put("first_run_done", s.first_run_done.into());
+
+    let mut rec = Table::new();
+    rec.insert("quality".into(), s.record.quality.word().into());
+    rec.insert("fps".into(), i64::from(s.record.fps).into());
+    rec.insert("system_audio".into(), s.record.system_audio.into());
+    if let Some(m) = &s.record.microphone {
+        rec.insert("microphone".into(), m.clone().into());
+    }
+    rec.insert("cursor".into(), s.record.cursor.into());
+    rec.insert("countdown".into(), i64::from(s.record.countdown).into());
+    put("record", rec.into());
+
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let tmp = path.with_extension("toml.tmp");
+    fs::write(&tmp, t.to_string())?;
+    fs::rename(&tmp, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Temp(PathBuf);
+    impl Temp {
+        fn new(name: &str, text: Option<&str>) -> Self {
+            let d = std::env::temp_dir().join(format!("fastscreen-{name}-{}", std::process::id()));
+            fs::create_dir_all(&d).unwrap();
+            if let Some(t) = text {
+                fs::write(d.join("settings.toml"), t).unwrap();
+            }
+            Self(d)
+        }
+        fn file(&self) -> PathBuf {
+            self.0.join("settings.toml")
+        }
+    }
+    impl Drop for Temp {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn missing_file_gives_the_documented_defaults() {
+        let s = load(&Temp::new("missing", None).file());
+        assert_eq!(s.hotkey, Hotkey { modifiers: 0, vk: 0x2C });
+        assert_eq!((s.image_format, s.jpeg_quality, s.theme), (ImageFormat::Png, 90, ThemeChoice::System));
+        assert_eq!(s.record, RecordOptions { quality: Quality::Small, fps: 30, system_audio: true, microphone: None, cursor: true, countdown: 0 });
+        assert!(s.language.is_none() && s.image_dir.is_none() && s.video_dir.is_none() && !s.first_run_done);
+    }
+
+    #[test]
+    fn nonsense_values_are_repaired_and_the_rest_survives() {
+        let t = Temp::new("nonsense", Some("theme = \"dark\"\njpeg_quality = 500\nimage_format = 7\n[record]\nfps = 7\ncountdown = 9\ncursor = false\nquality = \"high\"\n"));
+        let s = load(&t.file());
+        assert_eq!((s.theme, s.jpeg_quality, s.image_format), (ThemeChoice::Dark, 100, ImageFormat::Png));
+        assert_eq!((s.record.fps, s.record.countdown, s.record.cursor, s.record.quality), (30, 0, false, Quality::High));
+        let t = Temp::new("zero", Some("jpeg_quality = 0"));
+        assert_eq!(load(&t.file()).jpeg_quality, 1);
+    }
+
+    #[test]
+    fn unreadable_file_is_set_aside() {
+        let t = Temp::new("broken", Some("theme = = ="));
+        assert_eq!(load(&t.file()), Settings::default());
+        assert!(!t.file().exists());
+        assert_eq!(fs::read_to_string(t.0.join("settings.toml.bad")).unwrap(), "theme = = =");
+    }
+
+    #[test]
+    fn saved_settings_load_back() {
+        let t = Temp::new("roundtrip", None);
+        let s = Settings {
+            language: Some("de".into()),
+            theme: ThemeChoice::Light,
+            hotkey: Hotkey { modifiers: 6, vk: 0x53 },
+            image_format: ImageFormat::Jpeg,
+            jpeg_quality: 42,
+            image_dir: Some(r"C:\Moje složka".into()),
+            video_dir: Some(r"D:\v".into()),
+            record: RecordOptions { quality: Quality::High, fps: 60, system_audio: false, microphone: Some("{0.0.1}".into()), cursor: false, countdown: 3 },
+            first_run_done: true,
+        };
+        let nested = t.0.join("new").join("settings.toml");
+        save(&nested, &s).unwrap();
+        save(&nested, &s).unwrap(); // overwriting works too
+        assert_eq!(load(&nested), s);
+        assert_eq!(fs::read_dir(t.0.join("new")).unwrap().count(), 1);
+    }
+}

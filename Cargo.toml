@@ -6,6 +6,7 @@ description = "Region screenshots and screen recording for Windows"
 publish = false
 
 [dependencies]
+toml = "1"
 wasapi = "0.28"
 windows-capture = "2.0.1"
 

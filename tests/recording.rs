@@ -1,0 +1,208 @@
+//! Real recordings of the real screen. Run with:
+//! cargo test --test recording -- --ignored --test-threads=1
+
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, channel};
+use std::thread::sleep;
+use std::time::Duration;
+
+use fastscreen::geometry::Rect;
+use fastscreen::recorder::{AudioSource, RecordRequest, Recorder, RecorderEvent};
+use fastscreen::settings::RecordOptions;
+use fastscreen::win;
+use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::Media::MediaFoundation::*;
+use windows::Win32::System::Com::*;
+use windows::core::HSTRING;
+
+struct Clip {
+    size: (u32, u32),
+    seconds: f64,
+    frames: u32,
+    has_audio: bool,
+    /// Last frame, BGRX.
+    last: Vec<u8>,
+}
+
+fn read(path: &PathBuf) -> Clip {
+    unsafe {
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        MFStartup(MF_VERSION, MFSTARTUP_FULL).unwrap();
+        let mut attrs = None;
+        MFCreateAttributes(&mut attrs, 1).unwrap();
+        let attrs = attrs.unwrap();
+        attrs.SetUINT32(&MF_SOURCE_READER_ENABLE_VIDEO_PROCESSING, 1).unwrap();
+        let reader = MFCreateSourceReaderFromURL(&HSTRING::from(path.as_path()), &attrs).unwrap();
+        let (v, a) = (MF_SOURCE_READER_FIRST_VIDEO_STREAM.0 as u32, MF_SOURCE_READER_FIRST_AUDIO_STREAM.0 as u32);
+        let has_audio = reader.GetNativeMediaType(a, 0).is_ok();
+        let t = MFCreateMediaType().unwrap();
+        t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video).unwrap();
+        t.SetGUID(&MF_MT_SUBTYPE, &MFVideoFormat_RGB32).unwrap();
+        reader.SetCurrentMediaType(v, None, &t).unwrap();
+        let fs = reader.GetCurrentMediaType(v).unwrap().GetUINT64(&MF_MT_FRAME_SIZE).unwrap();
+        let (mut frames, mut end, mut last) = (0, 0i64, vec![]);
+        loop {
+            let (mut flags, mut ts, mut sample) = (0u32, 0i64, None);
+            reader.ReadSample(v, 0, None, Some(&mut flags), Some(&mut ts), Some(&mut sample)).unwrap();
+            if let Some(s) = sample {
+                frames += 1;
+                end = ts + s.GetSampleDuration().unwrap();
+                let b = s.ConvertToContiguousBuffer().unwrap();
+                let (mut p, mut n) = (std::ptr::null_mut(), 0);
+                b.Lock(&mut p, None, Some(&mut n)).unwrap();
+                last = std::slice::from_raw_parts(p, n as usize).to_vec();
+                b.Unlock().unwrap();
+            }
+            if flags & MF_SOURCE_READERF_ENDOFSTREAM.0 as u32 != 0 {
+                break;
+            }
+        }
+        Clip { size: ((fs >> 32) as u32, fs as u32), seconds: end as f64 / 1e7, frames, has_audio, last }
+    }
+}
+
+fn silent() -> RecordOptions {
+    RecordOptions { system_audio: false, cursor: false, ..Default::default() }
+}
+
+fn start(name: &str, monitor: usize, at: (i32, i32, i32, i32), options: RecordOptions) -> (Recorder, PathBuf, Receiver<RecorderEvent>) {
+    win::set_dpi_awareness();
+    let m = win::monitors()[monitor];
+    let path = std::env::temp_dir().join(format!("fastscreen-test-{name}.mp4"));
+    let _ = std::fs::remove_file(&path);
+    let region = Rect { x: m.rect.x + at.0, y: m.rect.y + at.1, w: at.2, h: at.3 };
+    let (tx, rx) = channel();
+    let r = Recorder::start(RecordRequest { region, monitor: m.handle, options, path: path.clone() }, move |e| {
+        let _ = tx.send(e);
+    })
+    .unwrap();
+    (r, path, rx)
+}
+
+fn finished(rx: &Receiver<RecorderEvent>) -> PathBuf {
+    loop {
+        match rx.recv_timeout(Duration::from_secs(10)).expect("recorder finishes") {
+            RecorderEvent::Finished(p) => return p,
+            RecorderEvent::Failed { reason, .. } => panic!("{reason}"),
+            RecorderEvent::AudioLost(_) => {}
+        }
+    }
+}
+
+fn about(value: f64, expected: f64) {
+    assert!((value - expected).abs() <= 0.2, "{value} s instead of {expected} s");
+}
+
+#[test]
+#[ignore = "records the screen"]
+fn static_screen_has_full_length() {
+    let (r, path, rx) = start("static", 0, (0, 0, 64, 64), RecordOptions::default());
+    sleep(Duration::from_secs(3));
+    about(r.elapsed().as_secs_f64(), 3.0);
+    r.stop();
+    assert_eq!(finished(&rx), path);
+    let c = read(&path);
+    about(c.seconds, 3.0);
+    assert!(c.frames >= 85 && c.has_audio, "{} frames", c.frames);
+}
+
+#[test]
+#[ignore = "records the screen"]
+fn stop_while_paused() {
+    let (r, path, rx) = start("paused", 0, (100, 100, 320, 240), RecordOptions::default());
+    sleep(Duration::from_secs(2));
+    r.pause();
+    assert!(r.is_paused());
+    sleep(Duration::from_secs(2));
+    about(r.elapsed().as_secs_f64(), 2.0);
+    r.stop();
+    finished(&rx);
+    about(read(&path).seconds, 2.0);
+}
+
+#[test]
+#[ignore = "records the screen"]
+fn odd_region_is_even() {
+    let (r, path, rx) = start("odd", 0, (101, 101, 641, 361), silent());
+    sleep(Duration::from_millis(500));
+    r.stop();
+    finished(&rx);
+    assert_eq!(read(&path).size, (640, 360));
+}
+
+#[test]
+#[ignore = "records the screen"]
+fn no_audio_has_no_audio_track() {
+    let (r, path, rx) = start("noaudio", 0, (0, 0, 320, 240), silent());
+    sleep(Duration::from_millis(500));
+    r.stop();
+    finished(&rx);
+    assert!(!read(&path).has_audio);
+}
+
+#[test]
+#[ignore = "records the screen"]
+fn discard_removes_file() {
+    let (r, path, rx) = start("discard", 0, (0, 0, 320, 240), RecordOptions::default());
+    sleep(Duration::from_millis(500));
+    assert!(path.exists());
+    r.discard();
+    assert!(!path.exists());
+    assert!(rx.try_iter().all(|e| matches!(e, RecorderEvent::AudioLost(_))));
+}
+
+#[test]
+#[ignore = "records the screen"]
+fn missing_microphone_records_silence() {
+    let o = RecordOptions { microphone: Some("neexistuje".into()), ..silent() };
+    let (r, path, rx) = start("nomic", 0, (0, 0, 320, 240), o);
+    sleep(Duration::from_secs(2));
+    r.stop();
+    let mut lost = 0;
+    loop {
+        match rx.recv_timeout(Duration::from_secs(10)).unwrap() {
+            RecorderEvent::AudioLost(AudioSource::Microphone) => lost += 1,
+            RecorderEvent::Finished(_) => break,
+            other => panic!("{other:?}"),
+        }
+    }
+    let c = read(&path);
+    assert_eq!(lost, 1);
+    assert!(c.has_audio);
+    about(c.seconds, 2.0);
+}
+
+/// The video shows the chosen place in the right colours, on every monitor.
+#[test]
+#[ignore = "records the screen"]
+fn video_matches_the_screen() {
+    win::set_dpi_awareness();
+    for i in 0..win::monitors().len() {
+        let (w, h) = (640, 480);
+        let (r, path, rx) = start(&format!("match{i}"), i, (300, 200, w, h), silent());
+        sleep(Duration::from_millis(700));
+        let m = win::monitors()[i].rect;
+        let mut screen = vec![0u8; (w * h * 4) as usize];
+        unsafe {
+            let dc = GetDC(None);
+            let mem = CreateCompatibleDC(Some(dc));
+            let bmp = CreateCompatibleBitmap(dc, w, h);
+            let old = SelectObject(mem, bmp.into());
+            BitBlt(mem, 0, 0, w, h, Some(dc), m.x + 300, m.y + 200, SRCCOPY).unwrap();
+            SelectObject(mem, old);
+            let mut info = BITMAPINFO::default();
+            info.bmiHeader = BITMAPINFOHEADER { biSize: 40, biWidth: w, biHeight: -h, biPlanes: 1, biBitCount: 32, ..Default::default() };
+            GetDIBits(mem, bmp, 0, h as u32, Some(screen.as_mut_ptr().cast()), &mut info, DIB_RGB_COLORS);
+            let _ = DeleteObject(bmp.into());
+            let _ = DeleteDC(mem);
+            ReleaseDC(None, dc);
+        }
+        r.stop();
+        finished(&rx);
+        let c = read(&path);
+        let sum: u64 = c.last.iter().zip(&screen).enumerate().filter(|(i, _)| i % 4 != 3).map(|(_, (a, b))| a.abs_diff(*b) as u64).sum();
+        let mean = sum as f64 / (w * h * 3) as f64;
+        println!("monitor {i}: mean difference {mean:.2}");
+        assert!(mean < 8.0, "monitor {i}: mean difference {mean:.2}");
+    }
+}

@@ -1,6 +1,6 @@
 # Vodoznak: zadání
 
-Stav: čeká, přijde na řadu po vydání 1.2.0.
+Stav: hotovo ve větvi `feat/watermark`, vyjde po 1.2.0.
 
 Uživatel chce vodoznak s vlastním textem, například se jménem příjemce, aby šlo poznat, kdo obrázek přeposlal dál.
 

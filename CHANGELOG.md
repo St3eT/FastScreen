@@ -2,6 +2,10 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.3.0
+
+- Watermark: your own text, such as the name of the recipient, repeated over the whole screenshot. It is off until you turn it on beside the selection, and the text is remembered. It discourages passing a picture on, but someone determined can still retouch it. Videos cannot have it.
+
 ## 1.2.0
 
 - Preview for Linux and Mac: the same screenshots, drawing and video with sound. **It has only been tested automatically, not by a person on a real computer**, so please report what does not work. How to start it and what is different is in the README.

@@ -11,6 +11,7 @@
 
 - **Screenshots:** press PrtSc, drag an area, then save it as PNG or JPEG, or copy it.
 - **Drawing:** put arrows, frames and text over a screenshot, or hide a part of it behind coarse squares.
+- **Watermark:** repeat your own text over the whole screenshot, for example the name of the person you send it to. If the picture gets around, you can tell whose copy it was. Off by default.
 - **Video of the same area:** MP4 at 30 or 60 frames per second, as a small file or in high quality.
 - **Sound:** computer sound, a microphone, or both.
 - **Control while recording:** pause, stop or discard. The frame and the panel never appear in the video.

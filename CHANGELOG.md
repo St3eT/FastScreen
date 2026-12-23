@@ -2,6 +2,10 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.5.2
+
+- Fixed a crash on Windows: the program could close when you pressed the mouse button with the pen and did not move right away.
+
 ## 1.5.1
 
 - A text can be moved right after you type it, and any time later, without turning the text tool off first: just drag it.

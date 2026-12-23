@@ -543,6 +543,19 @@ mod tests {
     }
 
     #[test]
+    fn pressed_tool_is_painted_before_the_mouse_moves() {
+        // The screen is painted between the press and the first movement.
+        for tool in [Tool::Pen, Tool::Arrow, Tool::Line, Tool::Marker, Tool::Frame, Tool::Ellipse, Tool::Blur, Tool::Number, Tool::Text] {
+            for i in 0..300 {
+                let mut d = Drawing::default();
+                d.press(tool, (20 + i % 160, 50), Style { color: 1, size: i as usize % SIZES, scale: 1.5 });
+                let mut image = picture().crop(Rect { x: 0, y: 0, w: 200, h: 100 });
+                paint(&mut image, d.shapes(), (0, 0)).unwrap();
+            }
+        }
+    }
+
+    #[test]
     fn a_click_without_dragging_draws_nothing() {
         let mut d = Drawing::default();
         for t in [Tool::Arrow, Tool::Line, Tool::Marker, Tool::Frame, Tool::Ellipse, Tool::Pen, Tool::Blur] {

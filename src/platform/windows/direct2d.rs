@@ -5,7 +5,7 @@ use std::mem::ManuallyDrop;
 use std::cell::RefCell;
 use std::collections::HashMap;
 
-use windows::Win32::Foundation::{HWND, RECT};
+use windows::Win32::Foundation::{E_INVALIDARG, HWND, RECT};
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::Direct3D11::ID3D11Texture2D;
@@ -98,13 +98,19 @@ fn factory() -> Result<ID2D1Factory> {
     FACTORY.with(|f| (**f).clone())
 }
 
+/// Needs two points or more: Direct2D crashes on an empty list of lines, such
+/// as that of a pen that was pressed and has not moved yet.
 fn geometry(points: &[(f32, f32)], closed: bool) -> Result<ID2D1PathGeometry> {
+    let [first, rest @ ..] = points else { return Err(E_INVALIDARG.into()) };
+    if rest.is_empty() {
+        return Err(E_INVALIDARG.into());
+    }
     let point = |p: &(f32, f32)| Vector2 { X: p.0, Y: p.1 };
     unsafe {
         let shape = factory()?.CreatePathGeometry()?;
         let sink = shape.Open()?;
-        sink.BeginFigure(point(&points[0]), D2D1_FIGURE_BEGIN_FILLED);
-        sink.AddLines(&points[1..].iter().map(point).collect::<Vec<_>>());
+        sink.BeginFigure(point(first), D2D1_FIGURE_BEGIN_FILLED);
+        sink.AddLines(&rest.iter().map(point).collect::<Vec<_>>());
         sink.EndFigure(if closed { D2D1_FIGURE_END_CLOSED } else { D2D1_FIGURE_END_OPEN });
         sink.Close()?;
         Ok(shape)

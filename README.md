@@ -71,6 +71,8 @@ A left click on the tray icon opens the selection. A right click opens the menu.
 
 ## Trimming a video
 
+![Video editor with a chosen part](docs/images/edit.png)
+
 Right-click the tray icon and choose **Edit last video…**, or turn on **Edit after recording** in the video options. Drag the ends of the blue track to choose the part to keep. The original video always stays, the result is a new file. The preview plays without sound, the saved video has it.
 
 A GIF can have at most one minute and is at most 800 pixels wide or high.

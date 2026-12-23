@@ -2,22 +2,17 @@
 
 use std::time::Duration;
 
-use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Result, w};
-
 use crate::app::{Msg, post};
-use crate::geometry::{Rect, toolbar_position, video_size};
+use crate::geometry::{MonitorInfo, Rect, toolbar_position, video_size};
 use crate::i18n::{t, tf};
+use crate::platform::Result;
+use crate::platform::frame::Frame;
 use crate::recorder::{MAX_VIDEO, Watch};
 use crate::settings::{Quality, RecordOptions};
 use crate::state;
 use crate::ui::canvas::{Align, Font, R, measure};
 use crate::ui::widgets::{ButtonKind, ROW, TEXT, Ui, VK_ESCAPE, icons};
-use crate::ui::window::{Kind, View, Window, hide_from_capture};
-use crate::win::MonitorInfo;
+use crate::ui::window::{Kind, View, Window};
 
 pub fn format_time(t: Duration) -> String {
     let s = t.as_secs();
@@ -89,50 +84,12 @@ pub fn options_panel(ui: &mut Ui, r: R, o: &mut RecordOptions, mics: &[(String, 
     *o != before
 }
 
-/// Red frame around the recorded area. Clicks pass through it.
-struct Frame(HWND);
-
-impl Frame {
-    fn show(region: Rect, monitor: MonitorInfo) -> Result<Frame> {
-        let line = (2.0 * monitor.scale).round() as i32;
-        // Outside the area where there is room, so it covers nothing.
-        let (l, t) = ((region.x - line).max(monitor.rect.x), (region.y - line).max(monitor.rect.y));
-        let (r, b) = ((region.right() + line).min(monitor.rect.right()), (region.bottom() + line).min(monitor.rect.bottom()));
-        unsafe {
-            let module: HINSTANCE = GetModuleHandleW(None)?.into();
-            let class = WNDCLASSW {
-                lpfnWndProc: Some(frame_procedure),
-                hInstance: module,
-                lpszClassName: w!("FastScreenFrame"),
-                hbrBackground: CreateSolidBrush(COLORREF(0x003A_30E5)),
-                ..Default::default()
-            };
-            RegisterClassW(&class);
-            let ex = WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT;
-            let hwnd = CreateWindowExW(ex, w!("FastScreenFrame"), w!(""), WS_POPUP, l, t, r - l, b - t, None, None, Some(module), None)?;
-            SetLayeredWindowAttributes(hwnd, COLORREF(0), 255, LWA_ALPHA)?;
-            hide_from_capture(hwnd);
-            let shape = CreateRectRgn(0, 0, r - l, b - t);
-            let hole = CreateRectRgn(line, line, r - l - line, b - t - line);
-            CombineRgn(Some(shape), Some(shape), Some(hole), RGN_DIFF);
-            let _ = DeleteObject(hole.into());
-            SetWindowRgn(hwnd, Some(shape), true);
-            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            Ok(Frame(hwnd))
-        }
-    }
-}
-
-impl Drop for Frame {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = DestroyWindow(self.0);
-        }
-    }
-}
-
-unsafe extern "system" fn frame_procedure(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
-    unsafe { DefWindowProcW(h, m, w, l) }
+/// Red frame around the recorded area, outside it where there is room, so it covers nothing.
+fn frame(region: Rect, monitor: MonitorInfo) -> Result<Frame> {
+    let line = (2.0 * monitor.scale).round() as i32;
+    let (l, t) = ((region.x - line).max(monitor.rect.x), (region.y - line).max(monitor.rect.y));
+    let (r, b) = ((region.right() + line).min(monitor.rect.right()), (region.bottom() + line).min(monitor.rect.bottom()));
+    Frame::show(Rect { x: l, y: t, w: r - l, h: b - t }, line)
 }
 
 /// Frame and panel shown while recording. They disappear when dropped.
@@ -167,7 +124,7 @@ impl Controls {
         let place = Rect { x, y, w: w as i32, h: h as i32 };
         let panel = Window::create(Kind::Floating, "FastScreen", place, monitor.scale, Box::new(Panel { watch }))?;
         panel.set_timer(200);
-        Ok(Controls { _frame: Frame::show(region, monitor).ok(), panel })
+        Ok(Controls { _frame: frame(region, monitor).ok(), panel })
     }
 }
 

@@ -2,6 +2,7 @@
 //! Positions are pixels of the frozen picture.
 
 use crate::geometry::Rect;
+use crate::platform;
 use crate::screenshot::{Frozen, Image};
 use crate::ui::canvas::{Align, Canvas, Font, R, measure, paint_over};
 
@@ -222,7 +223,7 @@ pub fn draw(c: &Canvas, shapes: &[Shape], typing: bool) {
 }
 
 /// Draws into `image`, whose top-left corner is at `origin` of the picture.
-pub fn paint(image: &mut Image, shapes: &[Shape], origin: (i32, i32)) -> windows::core::Result<()> {
+pub fn paint(image: &mut Image, shapes: &[Shape], origin: (i32, i32)) -> platform::Result<()> {
     if shapes.is_empty() {
         return Ok(());
     }

@@ -15,8 +15,8 @@ use windows_capture::graphics_capture_api::{GraphicsCaptureApi, InternalCaptureC
 use windows_capture::monitor::Monitor;
 use windows_capture::settings::*;
 
-use super::{RecordError, Res};
 use crate::geometry::Rect;
+use crate::recorder::{RecordError, Res};
 
 struct Shared {
     /// Region inside the monitor, in monitor pixels.

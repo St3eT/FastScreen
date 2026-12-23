@@ -13,11 +13,13 @@ path = "src/main.rs"
 jpeg-encoder = "0.6"
 png = "0.18"
 toml = "1"
+
+[target.'cfg(windows)'.dependencies]
 wasapi = "0.28"
 windows-capture = "2.0.1"
 windows-numerics = "0.3"
 
-[dependencies.windows]
+[target.'cfg(windows)'.dependencies.windows]
 version = "0.62.2"
 features = [
     "Data_Json",

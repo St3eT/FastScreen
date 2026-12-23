@@ -7,47 +7,27 @@ use std::fs::{self, File};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicIsize, Ordering};
 use std::time::{Duration, SystemTime};
 
-use windows::Win32::Foundation::*;
-use windows::Win32::Graphics::Gdi::{MONITOR_DEFAULTTOPRIMARY, MonitorFromPoint};
-use windows::Win32::System::Com::*;
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
-use windows::Win32::UI::Shell::*;
-use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{HSTRING, PCWSTR, Result, w};
-
-use crate::geometry::Rect;
+use crate::geometry::{MonitorInfo, Rect};
 use crate::i18n::{self, Lang, t, tf};
 use crate::log::log;
 use crate::naming::free_path;
 use crate::overlay::drawing::{Shape, paint};
+use crate::platform::shell::{self, open_target, pick_folder, reveal};
+use crate::platform::{self, Event, Timer, autostart, clipboard, install, system};
 use crate::recorder::{AudioSource, RecordRequest, Recorder, RecorderEvent};
 use crate::screenshot::{Frozen, Image, save};
 use crate::settings::{self, Hotkey, ImageFormat, RecordOptions, Settings};
 use crate::settings_window::{self, Draft, Folder};
 use crate::state::{Action, Input, State, step};
-use crate::tray::{self, Command, WM_TRAY};
-use crate::ui::canvas::Canvas;
+use crate::tray::{self, Command};
 use crate::ui::theme;
 use crate::ui::widgets::ButtonKind;
 use crate::ui::window::{Window, refresh_all};
 use crate::update::{self, Update};
-use crate::win::{self, MonitorInfo};
-use crate::{autostart, clipboard, controls, dialog, hotkey, install, overlay};
+use crate::{controls, dialog, hotkey, overlay};
 
-pub const MAIN_CLASS: PCWSTR = w!("FastScreenMain");
-/// A second copy of the program was started.
-pub const WM_SECOND: u32 = WM_APP + 2;
-const WM_QUEUE: u32 = WM_APP + 3;
-/// Timer that frees memory a moment after the work is done.
-const TRIM: usize = 1;
-/// Timer that looks for a new version.
-const UPDATE: usize = 2;
-/// Timer that tells about an update found during a selection or a recording.
-const ANNOUNCE: usize = 3;
 const FIRST_CHECK: u32 = if cfg!(debug_assertions) { 1000 } else { 20_000 };
 const HOUR: u32 = 3_600_000;
 const DAY: Duration = Duration::from_secs(24 * 3600);
@@ -84,7 +64,6 @@ pub enum Msg {
 }
 
 static QUEUE: Mutex<VecDeque<Msg>> = Mutex::new(VecDeque::new());
-static MAIN: AtomicIsize = AtomicIsize::new(0);
 
 thread_local! {
     static APP: RefCell<Option<App>> = const { RefCell::new(None) };
@@ -93,9 +72,7 @@ thread_local! {
 /// Hands a message to the program, from any thread.
 pub fn post(msg: Msg) {
     QUEUE.lock().unwrap().push_back(msg);
-    unsafe {
-        let _ = PostMessageW(Some(HWND(MAIN.load(Ordering::SeqCst) as *mut _)), WM_QUEUE, WPARAM(0), LPARAM(0));
-    }
+    shell::wake();
 }
 
 /// Handles waiting messages. While one is being handled, nested calls leave
@@ -126,7 +103,6 @@ fn drain() {
 }
 
 struct App {
-    window: HWND,
     settings: Settings,
     state: State,
     picture: Option<Rc<Frozen>>,
@@ -157,78 +133,54 @@ pub enum News {
     Updated,
 }
 
-pub fn run(background: bool, news: Option<News>) -> Result<()> {
-    let settings = settings::load(&win::settings_file());
+pub fn run(background: bool, news: Option<News>) -> platform::Result<()> {
+    let settings = settings::load(&system::settings_file());
     apply_language(&settings);
     theme::set(settings.theme);
     tray::apply_menu_theme();
-    unsafe {
-        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
-        let module: HINSTANCE = GetModuleHandleW(None)?.into();
-        let class = WNDCLASSW { lpfnWndProc: Some(procedure), hInstance: module, lpszClassName: MAIN_CLASS, ..Default::default() };
-        RegisterClassW(&class);
-        // Hidden but not message-only, so it hears about theme and display changes.
-        let window = CreateWindowExW(WS_EX_TOOLWINDOW, MAIN_CLASS, w!("FastScreen"), WS_POPUP, 0, 0, 0, 0, None, None, Some(module), None)?;
-        MAIN.store(window.0 as isize, Ordering::SeqCst);
-        tray::show(window, false);
-        install::register();
-        if let Err(e) = autostart::repair_path() {
-            log(&format!("autostart path: {e}"));
-        }
-        let mut app = App {
-            window,
-            settings,
-            state: State::Idle,
-            picture: None,
-            overlay: None,
-            countdown: None,
-            target: None,
-            recorder: None,
-            controls: None,
-            settings_window: None,
-            question: None,
-            discard_question: None,
-            notified: None,
-            update: None,
-            announced: None,
-            notified_update: false,
-            checking: false,
-            checked: None,
-        };
-        // The first drawing loads the graphics driver, which would delay the first selection.
-        drop(Canvas::new(window, 1, 1));
-        app.begin(background);
-        match news {
-            Some(News::Installed) => app.notify(t("installed"), t("installed_text"), None),
-            Some(News::Updated) => app.notify("FastScreen", &tf("updated", &[("version", env!("CARGO_PKG_VERSION"))]), None),
-            None => {}
-        }
-        SetTimer(Some(window), UPDATE, FIRST_CHECK, None);
-        SetTimer(Some(window), TRIM, 3000, None);
-        APP.with(|a| *a.borrow_mut() = Some(app));
-        let mut msg = MSG::default();
-        while GetMessageW(&mut msg, None, 0, 0).as_bool() {
-            let _ = TranslateMessage(&msg);
-            DispatchMessageW(&msg);
-        }
-        tray::remove(window);
+    shell::open(on_event)?;
+    tray::show(false);
+    install::register();
+    if let Err(e) = autostart::repair_path() {
+        log(&format!("autostart path: {e}"));
     }
+    let mut app = App {
+        settings,
+        state: State::Idle,
+        picture: None,
+        overlay: None,
+        countdown: None,
+        target: None,
+        recorder: None,
+        controls: None,
+        settings_window: None,
+        question: None,
+        discard_question: None,
+        notified: None,
+        update: None,
+        announced: None,
+        notified_update: false,
+        checking: false,
+        checked: None,
+    };
+    // The first drawing loads the graphics driver, which would delay the first selection.
+    platform::canvas::warm_up();
+    app.begin(background);
+    match news {
+        Some(News::Installed) => app.notify(t("installed"), t("installed_text"), None),
+        Some(News::Updated) => app.notify("FastScreen", &tf("updated", &[("version", env!("CARGO_PKG_VERSION"))]), None),
+        None => {}
+    }
+    shell::set_timer(Timer::Update, FIRST_CHECK);
+    shell::set_timer(Timer::Trim, 3000);
+    APP.with(|a| *a.borrow_mut() = Some(app));
+    shell::run();
+    tray::remove();
     Ok(())
 }
 
 fn apply_language(s: &Settings) {
-    i18n::set(Lang::from_locale(&s.language.clone().unwrap_or_else(win::ui_locale)));
-}
-
-/// The monitor with the mouse.
-fn active_monitor() -> MonitorInfo {
-    let mut at = POINT::default();
-    let handle = unsafe {
-        let _ = GetCursorPos(&mut at);
-        MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY).0 as isize
-    };
-    let all = win::monitors();
-    all.iter().find(|m| m.handle == handle).or(all.first()).copied().unwrap_or(MonitorInfo { handle, rect: Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0 })
+    i18n::set(Lang::from_locale(&s.language.clone().unwrap_or_else(system::ui_locale)));
 }
 
 /// Creates the folder and an empty file, to find out early that saving will not work.
@@ -241,7 +193,7 @@ fn reserve(path: &Path) -> std::io::Result<()> {
 
 impl App {
     fn begin(&mut self, background: bool) {
-        let taken = hotkey::register(self.window, self.settings.hotkey).is_err();
+        let taken = hotkey::register(self.settings.hotkey).is_err();
         if taken && background {
             // No window at sign-in, only a notification.
             self.notify(&tf("ask_hotkey_title", &[("key", &hotkey::label_of(self.settings.hotkey))]), t("ask_hotkey_text"), None);
@@ -259,23 +211,23 @@ impl App {
     }
 
     fn store(&self) {
-        if let Err(e) = settings::save(&win::settings_file(), &self.settings) {
+        if let Err(e) = settings::save(&system::settings_file(), &self.settings) {
             log(&format!("settings not saved: {e}"));
         }
     }
 
     fn notify(&mut self, title: &str, body: &str, open: Option<PathBuf>) {
-        tray::notify(self.window, title, body);
+        tray::notify(title, body);
         self.notified = open;
         self.notified_update = false;
     }
 
     fn image_dir(&self) -> PathBuf {
-        self.settings.image_dir.clone().unwrap_or_else(win::default_image_dir)
+        self.settings.image_dir.clone().unwrap_or_else(system::default_image_dir)
     }
 
     fn video_dir(&self) -> PathBuf {
-        self.settings.video_dir.clone().unwrap_or_else(win::default_video_dir)
+        self.settings.video_dir.clone().unwrap_or_else(system::default_video_dir)
     }
 
     fn handle(&mut self, msg: Msg) {
@@ -311,9 +263,9 @@ impl App {
             }
             Msg::Browse(_) => {} // handled by `drain`
             Msg::Picked(which, folder) => self.picked(which, folder),
-            Msg::HotkeyListening(true) => hotkey::unregister(self.window),
+            Msg::HotkeyListening(true) => hotkey::unregister(),
             Msg::HotkeyListening(false) => {
-                let _ = hotkey::register(self.window, self.settings.hotkey);
+                let _ = hotkey::register(self.settings.hotkey);
             }
             Msg::SettingsAccepted => self.accept_settings(),
             Msg::SettingsClosed => {
@@ -377,12 +329,10 @@ impl App {
             if let Some(w) = self.discard_question.take().filter(|w| w.exists()) {
                 w.destroy();
             }
-            tray::show(self.window, false);
-            unsafe {
-                SetTimer(Some(self.window), TRIM, 3000, None);
-                // Later, so it does not replace the message about a saved file.
-                SetTimer(Some(self.window), ANNOUNCE, 8000, None);
-            }
+            tray::show(false);
+            shell::set_timer(Timer::Trim, 3000);
+            // Later, so it does not replace the message about a saved file.
+            shell::set_timer(Timer::Announce, 8000);
         }
     }
 
@@ -400,20 +350,20 @@ impl App {
     }
 
     fn open_overlay(&mut self) {
-        let began = win::now();
-        let opened = Frozen::grab().and_then(|p| {
+        let began = system::now();
+        let opened = system::grab().and_then(|p| {
             let p = Rc::new(p);
             self.picture = Some(p.clone());
-            overlay::open(p, &win::monitors(), self.settings.record.clone(), self.settings.draw_color)
+            overlay::open(p, &system::monitors(), self.settings.record.clone(), self.settings.draw_color)
         });
         match opened {
             Ok(w) => {
                 self.overlay = Some(w);
-                log(&format!("selection shown in {} ms", (win::now() - began) / 10_000));
+                log(&format!("selection shown in {} ms", (system::now() - began) / 10_000));
             }
             Err(e) => {
                 log(&format!("selection: {e}"));
-                self.notify(t("capture_failed"), &e.message(), None);
+                self.notify(t("capture_failed"), &platform::reason(&e), None);
                 self.input(Input::Cancel);
             }
         }
@@ -428,7 +378,7 @@ impl App {
             // Never hand over a picture without the blurring the user sees.
             Err(e) => {
                 log(&format!("drawing: {e}"));
-                self.notify(t("save_failed"), &e.message(), None);
+                self.notify(t("save_failed"), &platform::reason(&e), None);
                 None
             }
         }
@@ -438,7 +388,7 @@ impl App {
         let Some(image) = self.finished(r, shapes) else { return };
         let format = self.settings.image_format;
         let extension = if format == ImageFormat::Png { "png" } else { "jpg" };
-        let path = free_path(&self.image_dir(), win::local_time(), extension);
+        let path = free_path(&self.image_dir(), system::local_time(), extension);
         match save(&image, &path, format, self.settings.jpeg_quality) {
             Ok(()) => {
                 self.input(Input::Cancel);
@@ -466,9 +416,9 @@ impl App {
         if self.state != State::Selecting {
             return;
         }
-        let Some(monitor) = win::monitors().get(monitor).copied() else { return };
+        let Some(monitor) = system::monitors().get(monitor).copied() else { return };
         // Checked while the selection is still open, so nothing is lost.
-        let path = free_path(&self.video_dir(), win::local_time(), "mp4");
+        let path = free_path(&self.video_dir(), system::local_time(), "mp4");
         if let Err(e) = reserve(&path) {
             self.save_failed(&path, &e);
             return;
@@ -480,7 +430,7 @@ impl App {
 
     fn start_recording(&mut self) {
         let Some((region, monitor)) = self.target else { return };
-        let path = free_path(&self.video_dir(), win::local_time(), "mp4");
+        let path = free_path(&self.video_dir(), system::local_time(), "mp4");
         let request = RecordRequest { region, monitor: monitor.handle, options: self.settings.record.clone(), path };
         match Recorder::start(request, |e| post(Msg::Recorder(e))) {
             Ok(r) => {
@@ -489,7 +439,7 @@ impl App {
                     Err(e) => log(&format!("control panel: {e}")),
                 }
                 self.recorder = Some(r);
-                tray::show(self.window, true);
+                tray::show(true);
             }
             Err(e) => {
                 log(&format!("recording did not start: {e}"));
@@ -527,7 +477,7 @@ impl App {
             open.to_front();
             return;
         }
-        self.question = dialog::ask(q, active_monitor(), answer).inspect_err(|e| log(&format!("question: {e}"))).ok();
+        self.question = dialog::ask(q, system::active_monitor(), answer).inspect_err(|e| log(&format!("question: {e}"))).ok();
     }
 
     /// An answered question closes only after its answer; make room for the next one.
@@ -549,7 +499,7 @@ impl App {
 
     /// Registers the shortcut and asks for another one if it is taken.
     fn check_hotkey(&mut self) {
-        if self.settings_window.is_none() && hotkey::register(self.window, self.settings.hotkey).is_err() {
+        if self.settings_window.is_none() && hotkey::register(self.settings.hotkey).is_err() {
             self.ask_hotkey();
         }
     }
@@ -585,7 +535,7 @@ impl App {
                 post(Msg::Discard);
             }
         };
-        self.discard_question = dialog::ask(q, active_monitor(), answer).inspect_err(|e| log(&format!("question: {e}"))).ok();
+        self.discard_question = dialog::ask(q, system::active_monitor(), answer).inspect_err(|e| log(&format!("question: {e}"))).ok();
         if let Some(w) = self.discard_question {
             w.keep_on_top();
         }
@@ -625,7 +575,7 @@ impl App {
             Command::Uninstall => self.ask_uninstall(),
             Command::Quit => {
                 self.finish_recording();
-                unsafe { PostQuitMessage(0) };
+                shell::quit();
             }
         }
     }
@@ -652,7 +602,7 @@ impl App {
             // Often just no connection, tried again in an hour.
             Err(e) => log(&format!("update: {e}")),
         }
-        unsafe { SetTimer(Some(self.window), TRIM, 3000, None) };
+        shell::set_timer(Timer::Trim, 3000);
     }
 
     /// Tells about each version once, never during a selection or a recording.
@@ -675,7 +625,7 @@ impl App {
             let q = dialog::Question { title, text: t("update_text").into(), hotkey: None, buttons };
             self.ask(q, |button, _| match button {
                 0 => post(Msg::InstallUpdate),
-                1 => open_page(),
+                1 => open_target(update::PAGE),
                 _ => {}
             });
         } else {
@@ -683,7 +633,7 @@ impl App {
             let q = dialog::Question { title, text: t("update_manual").into(), hotkey: None, buttons };
             self.ask(q, |button, _| {
                 if button == 0 {
-                    open_page();
+                    open_target(update::PAGE);
                 }
             });
         }
@@ -707,7 +657,7 @@ impl App {
         // A video being recorded is finished first.
         self.finish_recording();
         match update::install() {
-            Ok(()) => unsafe { PostQuitMessage(0) },
+            Ok(()) => shell::quit(),
             Err(e) => {
                 log(&format!("update not installed: {e}"));
                 self.notify(t("update_failed"), t("update_manual"), None);
@@ -736,7 +686,7 @@ impl App {
             w.to_front();
             return;
         }
-        match settings_window::open(&self.settings, autostart::is_enabled(), active_monitor()) {
+        match settings_window::open(&self.settings, autostart::is_enabled(), system::active_monitor()) {
             Ok(s) => self.settings_window = Some(s),
             Err(e) => {
                 log(&format!("settings window: {e}"));
@@ -753,7 +703,7 @@ impl App {
         };
         self.settings = new;
         if self.settings.updates {
-            unsafe { SetTimer(Some(self.window), UPDATE, 1000, None) };
+            shell::set_timer(Timer::Update, 1000);
         } else {
             self.update = None;
             self.checked = None;
@@ -766,13 +716,13 @@ impl App {
         self.apply_look();
     }
 
-    fn browse(&self, which: Folder) -> Option<(HWND, Folder, PathBuf)> {
+    fn browse(&self, which: Folder) -> Option<(Window, Folder, PathBuf)> {
         let (window, _) = self.settings_window.as_ref()?;
         let current = match which {
             Folder::Images => self.image_dir(),
             Folder::Videos => self.video_dir(),
         };
-        Some((window.0, which, current))
+        Some((*window, which, current))
     }
 
     fn picked(&mut self, which: Folder, folder: PathBuf) {
@@ -786,115 +736,63 @@ impl App {
     }
 }
 
-fn pick_folder(owner: HWND, current: &Path) -> Option<PathBuf> {
-    unsafe {
-        let d: IFileOpenDialog = CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        d.SetOptions(d.GetOptions().ok()? | FOS_PICKFOLDERS | FOS_FORCEFILESYSTEM).ok()?;
-        if let Ok(item) = SHCreateItemFromParsingName::<_, _, IShellItem>(&HSTRING::from(current), None) {
-            let _ = d.SetFolder(&item);
-        }
-        d.Show(Some(owner)).ok()?;
-        let name = d.GetResult().ok()?.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let path = name.to_string().ok().map(PathBuf::from);
-        CoTaskMemFree(Some(name.0.cast()));
-        path
-    }
-}
-
-/// The latest release with its changes.
-fn open_page() {
-    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(update::PAGE), None, None, SW_SHOWNORMAL) };
-}
-
 fn open_folder(dir: &Path) {
     let _ = fs::create_dir_all(dir);
-    unsafe { ShellExecuteW(None, w!("open"), &HSTRING::from(dir), None, None, SW_SHOWNORMAL) };
+    open_target(dir);
 }
 
-/// Opens the folder in Explorer with the file selected.
-fn reveal(file: &Path) {
-    unsafe {
-        let item = ILCreateFromPathW(&HSTRING::from(file));
-        if !item.is_null() {
-            let _ = SHOpenFolderAndSelectItems(item, None, 0);
-            ILFree(Some(item));
+/// Asks the program something, `None` while a message is being handled.
+fn ask_app<T>(f: impl FnOnce(&App) -> T) -> Option<T> {
+    APP.with(|a| a.try_borrow().ok().and_then(|a| a.as_ref().map(f)))
+}
+
+fn on_event(e: Event) {
+    match e {
+        Event::Wake => drain(),
+        Event::Timer(Timer::Trim) => {
+            shell::stop_timer(Timer::Trim);
+            if ask_app(|a| a.state == State::Idle) == Some(true) {
+                system::trim_memory();
+            }
         }
-    }
-}
-
-/// What the tray menu needs, `None` while a message is being handled.
-fn menu_data() -> Option<(Settings, Option<String>)> {
-    APP.with(|a| a.try_borrow().ok().and_then(|a| a.as_ref().map(|a| (a.settings.clone(), a.update.as_ref().map(|u| u.version.clone())))))
-}
-
-unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
-    thread_local! {
-        static TASKBAR_CREATED: u32 = unsafe { RegisterWindowMessageW(w!("TaskbarCreated")) };
-    }
-    unsafe {
-        match msg {
-            WM_QUEUE => drain(),
-            WM_TIMER if wp.0 == TRIM => {
-                let _ = KillTimer(Some(hwnd), TRIM);
-                let idle = APP.with(|a| a.try_borrow().is_ok_and(|a| a.as_ref().is_some_and(|a| a.state == State::Idle)));
-                if idle {
-                    win::trim_memory();
-                }
-            }
-            WM_TIMER if wp.0 == UPDATE => {
-                SetTimer(Some(hwnd), UPDATE, HOUR, None);
-                post(Msg::CheckUpdate);
-            }
-            WM_TIMER if wp.0 == ANNOUNCE => {
-                let _ = KillTimer(Some(hwnd), ANNOUNCE);
-                post(Msg::AnnounceUpdate);
-            }
-            WM_HOTKEY => post(Msg::Input(Input::Hotkey)),
-            WM_SECOND => post(Msg::Input(Input::SecondInstance)),
-            WM_TRAY => match lp.0 as u32 & 0xFFFF {
-                WM_LBUTTONUP => post(Msg::Input(Input::TrayClick)),
-                WM_RBUTTONUP => {
-                    if let Some((settings, update)) = menu_data()
-                        && let Some(c) = tray::menu(hwnd, &settings, autostart::is_enabled(), update.as_deref())
-                    {
-                        post(Msg::Command(c));
-                    }
-                }
-                NIN_BALLOONUSERCLICK => post(Msg::NotificationClicked),
-                _ => {}
-            },
-            // Asked to end from outside, for example by `taskkill`.
-            WM_CLOSE => post(Msg::Command(Command::Quit)),
-            WM_SETTINGCHANGE => {
-                tray::apply_menu_theme();
-                refresh_all();
-            }
-            WM_DISPLAYCHANGE => {
-                // The frozen picture no longer matches the monitors.
-                let selecting = APP.with(|a| a.try_borrow().is_ok_and(|a| a.as_ref().is_some_and(|a| a.state == State::Selecting)));
-                if selecting {
-                    post(Msg::Input(Input::Cancel));
-                }
-            }
-            WM_QUERYENDSESSION => {
-                APP.with(|a| {
-                    if let Ok(mut a) = a.try_borrow_mut()
-                        && let Some(a) = a.as_mut()
-                        && a.recorder.is_some()
-                    {
-                        let _ = ShutdownBlockReasonCreate(hwnd, &HSTRING::from(t("finishing")));
-                        a.finish_recording();
-                        let _ = ShutdownBlockReasonDestroy(hwnd);
-                    }
-                });
-                return LRESULT(1);
-            }
-            m if m == TASKBAR_CREATED.with(|m| *m) => {
-                let recording = APP.with(|a| a.try_borrow().is_ok_and(|a| a.as_ref().is_some_and(|a| a.recorder.is_some())));
-                tray::show(hwnd, recording);
-            }
-            _ => return DefWindowProcW(hwnd, msg, wp, lp),
+        Event::Timer(Timer::Update) => {
+            shell::set_timer(Timer::Update, HOUR);
+            post(Msg::CheckUpdate);
         }
-        LRESULT(0)
+        Event::Timer(Timer::Announce) => {
+            shell::stop_timer(Timer::Announce);
+            post(Msg::AnnounceUpdate);
+        }
+        Event::Hotkey => post(Msg::Input(Input::Hotkey)),
+        Event::SecondInstance => post(Msg::Input(Input::SecondInstance)),
+        Event::TrayClick => post(Msg::Input(Input::TrayClick)),
+        Event::TrayMenu => {
+            let entries = ask_app(|a| tray::menu(&a.settings, autostart::is_enabled(), a.update.as_ref().map(|u| u.version.as_str())));
+            if let Some(c) = entries.and_then(|e| tray::popup(&e)) {
+                post(Msg::Command(c));
+            }
+        }
+        Event::TrayLost => tray::show(ask_app(|a| a.recorder.is_some()) == Some(true)),
+        Event::NotificationClicked => post(Msg::NotificationClicked),
+        Event::Quit => post(Msg::Command(Command::Quit)),
+        Event::SettingsChanged => {
+            tray::apply_menu_theme();
+            refresh_all();
+        }
+        Event::MonitorsChanged => {
+            // The frozen picture no longer matches the monitors.
+            if ask_app(|a| a.state == State::Selecting) == Some(true) {
+                post(Msg::Input(Input::Cancel));
+            }
+        }
+        Event::SessionEnding => APP.with(|a| {
+            if let Ok(mut a) = a.try_borrow_mut()
+                && let Some(a) = a.as_mut()
+                && a.recorder.is_some()
+            {
+                let _hold = shell::hold_session(t("finishing"));
+                a.finish_recording();
+            }
+        }),
     }
 }

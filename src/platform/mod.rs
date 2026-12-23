@@ -1,0 +1,47 @@
+//! Everything that depends on the operating system. Each system has a folder
+//! with the same modules and functions; the rest of the program uses only these.
+
+#[cfg(windows)]
+mod windows;
+#[cfg(windows)]
+pub use self::windows::*;
+
+// Other systems compile, but cannot do anything yet.
+#[cfg(not(windows))]
+mod unsupported;
+#[cfg(not(windows))]
+pub use self::unsupported::*;
+
+/// What the system tells the program. Delivered on the main thread.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Event {
+    /// Somebody called `shell::wake`.
+    Wake,
+    Timer(Timer),
+    Hotkey,
+    /// A second copy of the program was started.
+    SecondInstance,
+    TrayClick,
+    TrayMenu,
+    /// The system lost the icon, for example after Explorer restarted.
+    TrayLost,
+    NotificationClicked,
+    /// Asked to end from outside.
+    Quit,
+    /// Theme or another system setting.
+    SettingsChanged,
+    MonitorsChanged,
+    /// The user signs out or shuts the computer down.
+    SessionEnding,
+}
+
+/// Repeat until stopped.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Timer {
+    /// Frees memory a moment after the work is done.
+    Trim = 1,
+    /// Looks for a new version.
+    Update,
+    /// Tells about an update found during a selection or a recording.
+    Announce,
+}

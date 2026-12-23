@@ -2,23 +2,18 @@
 
 use std::mem::ManuallyDrop;
 use std::path::Path;
+use std::sync::Once;
 
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_RATIONAL;
 use windows::Win32::Media::MediaFoundation::*;
+use windows::Win32::System::Com::CoIncrementMTAUsage;
 use windows::core::{GUID, HSTRING, Interface};
 
-use super::Res;
+use super::video::Source;
 use crate::mixer::RATE;
+use crate::recorder::{Res, VideoConfig};
 use crate::timeline::SECOND;
-
-pub struct Config {
-    pub size: (u32, u32),
-    pub fps: u32,
-    pub bitrate: u32,
-    /// AAC bytes per second, `None` for a video without sound.
-    pub audio_bytes: Option<u32>,
-}
 
 pub struct Encoder {
     writer: IMFSinkWriter,
@@ -47,7 +42,7 @@ fn attributes(size: u32) -> Res<IMFAttributes> {
     a.ok_or_else(|| "no attributes".into())
 }
 
-fn video_type(subtype: &GUID, c: &Config) -> Res<IMFMediaType> {
+fn video_type(subtype: &GUID, c: &VideoConfig) -> Res<IMFMediaType> {
     unsafe {
         let t = MFCreateMediaType()?;
         t.SetGUID(&MF_MT_MAJOR_TYPE, &MFMediaType_Video)?;
@@ -79,11 +74,11 @@ fn audio_type(subtype: &GUID, bytes_per_second: u32) -> Res<IMFMediaType> {
 
 impl Encoder {
     /// Uses the graphics card and falls back to the processor.
-    pub fn create(path: &Path, config: &Config, device: &ID3D11Device) -> Res<Self> {
-        Self::open(path, config, device, true).or_else(|_| Self::open(path, config, device, false))
+    pub fn create(path: &Path, config: &VideoConfig, source: &Source) -> Res<Self> {
+        Self::open(path, config, &source.device, true).or_else(|_| Self::open(path, config, &source.device, false))
     }
 
-    fn open(path: &Path, c: &Config, device: &ID3D11Device, hardware: bool) -> Res<Self> {
+    fn open(path: &Path, c: &VideoConfig, device: &ID3D11Device, hardware: bool) -> Res<Self> {
         unsafe {
             let (mut token, mut manager) = (0, None);
             MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
@@ -177,7 +172,7 @@ impl Encoder {
 }
 
 impl Converter {
-    fn new(device: &ID3D11Device, c: &Config) -> Res<Self> {
+    fn new(device: &ID3D11Device, c: &VideoConfig) -> Res<Self> {
         unsafe {
             let context: ID3D11VideoContext = device.GetImmediateContext()?.cast()?;
             let device: ID3D11VideoDevice = device.cast()?;
@@ -226,4 +221,15 @@ impl Converter {
         }
         Ok(())
     }
+}
+
+/// Loads COM and Media Foundation once for the whole process. Unloading them
+/// between recordings crashes the next one, because threads owned by the
+/// encoder and capture outlive the recording for a moment.
+pub fn load() {
+    static LOADED: Once = Once::new();
+    LOADED.call_once(|| unsafe {
+        let _ = CoIncrementMTAUsage();
+        let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+    });
 }

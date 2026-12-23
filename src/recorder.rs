@@ -1,27 +1,21 @@
 //! Records a screen region with sound into an MP4 file.
 
-mod audio;
-mod encoder;
-mod video;
-
 use std::error::Error;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex, Once};
+use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
-use windows::Win32::Media::MediaFoundation::*;
-use windows::Win32::System::Com::*;
-
 use crate::geometry::{Rect, video_size};
 use crate::mixer::{Mixer, RATE};
+use crate::platform::system::now;
+use crate::platform::{audio, encoder, video};
 use crate::settings::{Quality, RecordOptions};
 use crate::timeline::{FramePacer, SECOND, Timeline};
-use crate::win::now;
 
-pub use audio::microphones;
+pub use crate::platform::audio::microphones;
 
 /// Largest video the encoder reliably takes, see docs/trial-result.md.
 pub const MAX_VIDEO: (u32, u32) = (4096, 2304);
@@ -29,11 +23,11 @@ pub const MAX_VIDEO: (u32, u32) = (4096, 2304);
 const AUDIO_DELAY: i64 = SECOND / 5;
 
 pub type RecordError = Box<dyn Error + Send + Sync>;
-type Res<T> = Result<T, RecordError>;
+pub type Res<T> = Result<T, RecordError>;
 
 pub struct RecordRequest {
     pub region: Rect,
-    /// `HMONITOR` of the monitor containing the region.
+    /// [`crate::geometry::MonitorInfo::handle`] of the monitor containing the region.
     pub monitor: isize,
     pub options: RecordOptions,
     pub path: PathBuf,
@@ -57,9 +51,18 @@ const RUN: u8 = 0;
 const STOP: u8 = 1;
 const DISCARD: u8 = 2;
 
+/// What the encoder is asked for.
+pub struct VideoConfig {
+    pub size: (u32, u32),
+    pub fps: u32,
+    pub bitrate: u32,
+    /// Bytes per second, `None` without sound.
+    pub audio_bytes: Option<u32>,
+}
+
 /// State shared by the recorder's threads.
-struct Session {
-    timeline: Mutex<Timeline>,
+pub struct Session {
+    pub timeline: Mutex<Timeline>,
     command: AtomicU8,
     /// Sound threads outlive the stop command until the last packets are in.
     listening: AtomicBool,
@@ -71,11 +74,11 @@ impl Session {
         self.command.load(Ordering::SeqCst) == RUN
     }
 
-    fn listening(&self) -> bool {
+    pub fn listening(&self) -> bool {
         self.listening.load(Ordering::SeqCst)
     }
 
-    fn emit(&self, e: RecorderEvent) {
+    pub fn emit(&self, e: RecorderEvent) {
         (self.on_event.lock().unwrap())(e);
     }
 }
@@ -178,7 +181,7 @@ impl Recorder {
 }
 
 fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<()>>) {
-    keep_media_loaded();
+    encoder::load();
     let path = request.path.clone();
     match prepare(&request) {
         Err(e) => {
@@ -195,17 +198,6 @@ fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<()>>) {
             conclude(session, &path, result, finalized);
         }
     }
-}
-
-/// Loads COM and Media Foundation once for the whole process. Unloading them
-/// between recordings crashes the next one, because threads owned by the
-/// encoder and capture outlive the recording for a moment.
-fn keep_media_loaded() {
-    static LOADED: Once = Once::new();
-    LOADED.call_once(|| unsafe {
-        let _ = CoIncrementMTAUsage();
-        let _ = MFStartup(MF_VERSION, MFSTARTUP_FULL);
-    });
 }
 
 fn conclude(session: &Session, path: &Path, result: Res<()>, finalized: Res<()>) {
@@ -229,13 +221,13 @@ fn prepare(request: &RecordRequest) -> Res<(video::Source, encoder::Encoder)> {
         Quality::High => (0.15, 24_000),
         Quality::Small => (0.05, 16_000),
     };
-    let config = encoder::Config {
+    let config = VideoConfig {
         size: (w, h),
         fps: o.fps,
         bitrate: ((pixels * bits) as u32).max(1_000_000),
         audio_bytes: (o.system_audio || o.microphone.is_some()).then_some(audio_bytes),
     };
-    let encoder = encoder::Encoder::create(&request.path, &config, &source.device)?;
+    let encoder = encoder::Encoder::create(&request.path, &config, &source)?;
     Ok((source, encoder))
 }
 
@@ -272,7 +264,7 @@ fn record(session: &Arc<Session>, request: &RecordRequest, source: &video::Sourc
             (line.media_time(t), line.elapsed(t), line.media_time(t - AUDIO_DELAY))
         };
         if let Some(ts) = position.and_then(|p| pacer.due(p)) {
-            source.with_frame(|texture| encoder.write_frame(texture, ts))?;
+            source.with_frame(|frame| encoder.write_frame(frame, ts))?;
         }
         let done = stopped_at.is_some_and(|s| t >= s + AUDIO_DELAY || !has_audio);
         if has_audio {

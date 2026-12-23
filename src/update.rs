@@ -1,34 +1,34 @@
 //! Finds a newer release on GitHub, downloads it and puts it in place of the
 //! running program.
 
-use std::ffi::c_void;
 use std::fs;
 use std::io::{Error, Result};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use windows::Data::Json::JsonObject;
-use windows::Win32::Foundation::CloseHandle;
-use windows::Win32::Networking::WinHttp::*;
-use windows::Win32::Security::Cryptography::{BCRYPT_SHA256_ALG_HANDLE, BCryptHash};
-use windows::Win32::System::Threading::{OpenProcess, PROCESS_SYNCHRONIZE, WaitForSingleObject};
-use windows::core::{HSTRING, PCWSTR, w};
-
-use crate::install::{PORTABLE, is_portable};
+use crate::args;
 use crate::log::log;
+use crate::platform::net::{ASSET, get, release, sha256};
+use crate::platform::system::wait_for_process;
 
 pub const PAGE: &str = "https://github.com/St3eT/FastScreen/releases/latest";
 const LATEST: &str = "https://api.github.com/repos/St3eT/FastScreen/releases/latest";
 const DOWNLOADS: &str = "https://github.com/St3eT/FastScreen/releases/download/";
 /// Far more than the program needs, so a wrong answer cannot fill the memory.
-const LIMIT: usize = 64 << 20;
-/// Tells the new program which one it replaces.
-pub const ARGUMENT: &str = "--updated";
+pub const LIMIT: usize = 64 << 20;
 
 pub struct Update {
     pub version: String,
     /// Downloaded beside the program. `false` when its folder cannot be written to.
     pub stored: bool,
+}
+
+/// A file of a release.
+pub struct Asset {
+    pub name: String,
+    /// Such as "sha256:ba78…".
+    pub digest: Option<String>,
+    pub url: Option<String>,
 }
 
 struct Release {
@@ -46,23 +46,13 @@ pub fn version(text: &str) -> Option<[u32; 3]> {
 /// Reads GitHub's description of a release. Files from other addresses or
 /// without a checksum are refused.
 fn parse(json: &str, downloads: &str) -> Option<Release> {
-    let text = |o: &JsonObject, key: &str| o.GetNamedString(&HSTRING::from(key)).ok().map(|s| s.to_string());
-    let release = JsonObject::Parse(&HSTRING::from(json)).ok()?;
-    let tag = text(&release, "tag_name")?;
+    let (tag, assets) = release(json)?;
     version(&tag)?;
-    let assets = release.GetNamedArray(&HSTRING::from("assets")).ok()?;
-    let file = (0..assets.Size().ok()?).filter_map(|i| assets.GetObjectAt(i).ok()).find(|a| text(a, "name").as_deref() == Some("FastScreen.exe"))?;
-    let sha256 = text(&file, "digest")?.strip_prefix("sha256:")?.to_lowercase();
-    let url = text(&file, "browser_download_url")?;
+    let file = assets.into_iter().find(|a| a.name == ASSET)?;
+    let sha256 = file.digest?.strip_prefix("sha256:")?.to_lowercase();
+    let url = file.url?;
     let valid = sha256.len() == 64 && sha256.bytes().all(|b| b.is_ascii_hexdigit()) && url.starts_with(downloads);
     valid.then(|| Release { version: tag.trim_start_matches('v').to_owned(), url, sha256 })
-}
-
-pub fn sha256(data: &[u8]) -> String {
-    let mut hash = [0u8; 32];
-    let status = unsafe { BCryptHash(BCRYPT_SHA256_ALG_HANDLE, None, data, &mut hash) };
-    // An empty text matches no checksum.
-    if status.is_ok() { hash.iter().map(|b| format!("{b:02x}")).collect() } else { String::new() }
 }
 
 /// "FastScreen.exe.new" for "FastScreen.exe".
@@ -136,9 +126,9 @@ pub fn install() -> Result<()> {
     let exe = std::env::current_exe()?;
     swap(&exe)?;
     let mut command = Command::new(&exe);
-    command.args([ARGUMENT, &std::process::id().to_string()]);
-    if is_portable() {
-        command.arg(PORTABLE);
+    command.args([args::UPDATED, &std::process::id().to_string()]);
+    if args::has(args::PORTABLE) {
+        command.arg(args::PORTABLE);
     }
     command.spawn().map(|_| ()).inspect_err(|_| {
         let _ = back(&exe);
@@ -147,70 +137,11 @@ pub fn install() -> Result<()> {
 
 /// Waits for the replaced program to end and removes what is left of it.
 pub fn clean_up(replaced: Option<u32>) {
-    unsafe {
-        if let Some(process) = replaced.and_then(|id| OpenProcess(PROCESS_SYNCHRONIZE, false, id).ok()) {
-            WaitForSingleObject(process, 15_000);
-            let _ = CloseHandle(process);
-        }
+    if let Some(id) = replaced {
+        wait_for_process(id, 15_000);
     }
     if let Ok(exe) = std::env::current_exe() {
         let _ = fs::remove_file(beside(&exe, "old"));
-    }
-}
-
-struct Handle(*mut c_void);
-
-impl Handle {
-    fn new(h: *mut c_void) -> Result<Self> {
-        if h.is_null() { Err(Error::last_os_error()) } else { Ok(Self(h)) }
-    }
-}
-
-impl Drop for Handle {
-    fn drop(&mut self) {
-        unsafe {
-            let _ = WinHttpCloseHandle(self.0);
-        }
-    }
-}
-
-/// Downloads `url`. Sends nothing about the user or the computer.
-fn get(url: &str) -> Result<Vec<u8>> {
-    let bad = || Error::other("wrong address");
-    let (scheme, rest) = url.split_once("://").ok_or_else(bad)?;
-    let (host, path) = rest.split_once('/').ok_or_else(bad)?;
-    let secure = scheme == "https";
-    let (host, port) = match host.split_once(':') {
-        Some((h, p)) => (h, p.parse().map_err(|_| bad())?),
-        None => (host, if secure { 443 } else { 80 }),
-    };
-    unsafe {
-        let session = Handle::new(WinHttpOpen(w!("FastScreen"), WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, PCWSTR::null(), PCWSTR::null(), 0))?;
-        WinHttpSetTimeouts(session.0, 10_000, 10_000, 15_000, 15_000)?;
-        let server = Handle::new(WinHttpConnect(session.0, &HSTRING::from(host), port, 0))?;
-        let flags = if secure { WINHTTP_FLAG_SECURE } else { WINHTTP_OPEN_REQUEST_FLAGS(0) };
-        let request = Handle::new(WinHttpOpenRequest(server.0, w!("GET"), &HSTRING::from(format!("/{path}")), PCWSTR::null(), PCWSTR::null(), std::ptr::null(), flags))?;
-        WinHttpSendRequest(request.0, None, None, 0, 0, 0)?;
-        WinHttpReceiveResponse(request.0, std::ptr::null_mut())?;
-        let (mut status, mut size) = (0u32, 4u32);
-        let what = WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER;
-        WinHttpQueryHeaders(request.0, what, PCWSTR::null(), Some((&raw mut status).cast()), &mut size, std::ptr::null_mut())?;
-        if status != 200 {
-            return Err(Error::other(format!("answer {status}")));
-        }
-        let mut data = Vec::new();
-        let mut buffer = vec![0u8; 64 << 10];
-        loop {
-            let mut read = 0;
-            WinHttpReadData(request.0, buffer.as_mut_ptr().cast(), buffer.len() as u32, &mut read)?;
-            if read == 0 {
-                return Ok(data);
-            }
-            data.extend_from_slice(&buffer[..read as usize]);
-            if data.len() > LIMIT {
-                return Err(Error::other("too long"));
-            }
-        }
     }
 }
 

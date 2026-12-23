@@ -1,25 +1,26 @@
 //! Interface controls. The same `build` code runs once per input event, without
 //! a canvas, and once per repaint, with one.
 
-use windows::Win32::UI::Input::KeyboardAndMouse as kb;
-
 use super::canvas::{Align, Canvas, Font, R, measure};
 use super::theme::Palette;
 use crate::hotkey::{is_usable, label_of};
 use crate::i18n::t;
 use crate::settings::Hotkey;
 
-pub const VK_BACK: u32 = kb::VK_BACK.0 as u32;
-pub const VK_TAB: u32 = kb::VK_TAB.0 as u32;
-pub const VK_SPACE: u32 = kb::VK_SPACE.0 as u32;
-pub const VK_RETURN: u32 = kb::VK_RETURN.0 as u32;
-pub const VK_ESCAPE: u32 = kb::VK_ESCAPE.0 as u32;
-pub const VK_UP: u32 = kb::VK_UP.0 as u32;
-pub const VK_DOWN: u32 = kb::VK_DOWN.0 as u32;
-pub const VK_LEFT: u32 = kb::VK_LEFT.0 as u32;
-pub const VK_RIGHT: u32 = kb::VK_RIGHT.0 as u32;
-pub const MOD_CONTROL: u32 = kb::MOD_CONTROL.0;
-pub const MOD_SHIFT: u32 = kb::MOD_SHIFT.0;
+// The numbers Windows gives keys, used on every system.
+pub const VK_BACK: u32 = 0x08;
+pub const VK_TAB: u32 = 0x09;
+pub const VK_SPACE: u32 = 0x20;
+pub const VK_RETURN: u32 = 0x0D;
+pub const VK_ESCAPE: u32 = 0x1B;
+pub const VK_UP: u32 = 0x26;
+pub const VK_DOWN: u32 = 0x28;
+pub const VK_LEFT: u32 = 0x25;
+pub const VK_RIGHT: u32 = 0x27;
+pub const MOD_ALT: u32 = 1;
+pub const MOD_CONTROL: u32 = 2;
+pub const MOD_SHIFT: u32 = 4;
+pub const MOD_WIN: u32 = 8;
 
 /// Text size, row height and distances at 100 % scaling.
 pub const TEXT: f32 = 13.0;

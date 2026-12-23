@@ -7,10 +7,10 @@ use std::time::{Duration, Instant};
 
 use wasapi::{AudioCaptureClient, AudioClient, Device, DeviceEnumerator, Direction, SampleType, StreamMode, WaveFormat};
 
-use super::{AudioSource, RecorderEvent, Res, Session};
+use super::system::now;
 use crate::mixer::{Mixer, RATE};
+use crate::recorder::{AudioSource, RecorderEvent, Res, Session};
 use crate::timeline::SECOND;
-use crate::win::now;
 
 /// Active microphones as (id, name).
 pub fn microphones() -> Vec<(String, String)> {

@@ -1,20 +1,23 @@
-//! Small Windows helpers shared by the rest of the program.
+//! Clock, monitors, folders and other facts about the system.
 
 use std::path::PathBuf;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Globalization::{GetUserDefaultUILanguage, LCIDToLocaleName};
 use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::System::Threading::{GetCurrentProcess, SetProcessWorkingSetSize};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::System::Performance::*;
+use windows::Win32::System::Registry::*;
 use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::Threading::*;
 use windows::Win32::UI::HiDpi::*;
 use windows::Win32::UI::Shell::*;
-use windows::core::{BOOL, GUID};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{BOOL, GUID, Result, w};
 
-use crate::geometry::Rect;
+use crate::geometry::{MonitorInfo, Rect};
 use crate::naming::LocalTime;
+use crate::screenshot::Frozen;
 use crate::timeline::SECOND;
 
 /// Current time in 100 ns units, on the clock audio devices stamp packets with.
@@ -38,14 +41,6 @@ pub fn set_dpi_awareness() {
     }
 }
 
-#[derive(Clone, Copy, Debug)]
-pub struct MonitorInfo {
-    pub handle: isize,
-    pub rect: Rect,
-    /// 1.0 at 100 % scaling.
-    pub scale: f32,
-}
-
 /// All monitors, the primary one first.
 pub fn monitors() -> Vec<MonitorInfo> {
     unsafe extern "system" fn add(h: HMONITOR, _: HDC, r: *mut RECT, list: LPARAM) -> BOOL {
@@ -64,7 +59,18 @@ pub fn monitors() -> Vec<MonitorInfo> {
     list
 }
 
-pub fn known_folder(id: &GUID) -> Option<PathBuf> {
+/// The monitor with the mouse.
+pub fn active_monitor() -> MonitorInfo {
+    let mut at = POINT::default();
+    let handle = unsafe {
+        let _ = GetCursorPos(&mut at);
+        MonitorFromPoint(at, MONITOR_DEFAULTTOPRIMARY).0 as isize
+    };
+    let all = monitors();
+    all.iter().find(|m| m.handle == handle).or(all.first()).copied().unwrap_or(MonitorInfo { handle, rect: Rect { x: 0, y: 0, w: 1280, h: 720 }, scale: 1.0 })
+}
+
+pub(super) fn known_folder(id: &GUID) -> Option<PathBuf> {
     unsafe {
         let p = SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok()?;
         let s = p.to_string().ok();
@@ -102,5 +108,63 @@ pub fn ui_locale() -> String {
         let mut name = [0u16; 85];
         let n = LCIDToLocaleName(u32::from(GetUserDefaultUILanguage()), Some(&mut name), 0);
         String::from_utf16_lossy(&name[..(n - 1).max(0) as usize])
+    }
+}
+
+/// Whether programs should be dark.
+pub fn is_dark() -> bool {
+    let (mut value, mut size) = (1u32, 4u32);
+    let status = unsafe {
+        RegGetValueW(
+            HKEY_CURRENT_USER,
+            w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
+            w!("AppsUseLightTheme"),
+            RRF_RT_REG_DWORD,
+            None,
+            Some((&raw mut value).cast()),
+            Some(&mut size),
+        )
+    };
+    status == ERROR_SUCCESS && value == 0
+}
+
+/// Takes a picture of all monitors.
+pub fn grab() -> Result<Frozen> {
+    unsafe {
+        let [x, y, w, h] = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|m| GetSystemMetrics(m));
+        let screen = GetDC(None);
+        let memory = CreateCompatibleDC(Some(screen));
+        let header = BITMAPINFOHEADER {
+            biSize: size_of::<BITMAPINFOHEADER>() as u32,
+            biWidth: w,
+            biHeight: -h,
+            biPlanes: 1,
+            biBitCount: 32,
+            ..Default::default()
+        };
+        let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
+        let mut bits = std::ptr::null_mut();
+        let result = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0).and_then(|bitmap| {
+            let old = SelectObject(memory, bitmap.into());
+            let done = BitBlt(memory, 0, 0, w, h, Some(screen), x, y, SRCCOPY | CAPTUREBLT);
+            let _ = GdiFlush();
+            let bgra = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize).to_vec();
+            SelectObject(memory, old);
+            let _ = DeleteObject(bitmap.into());
+            done.map(|()| Frozen { origin: (x, y), w, h, bgra })
+        });
+        let _ = DeleteDC(memory);
+        ReleaseDC(None, screen);
+        result
+    }
+}
+
+/// Waits for another program to end.
+pub fn wait_for_process(id: u32, milliseconds: u32) {
+    unsafe {
+        if let Ok(process) = OpenProcess(PROCESS_SYNCHRONIZE, false, id) {
+            WaitForSingleObject(process, milliseconds);
+            let _ = CloseHandle(process);
+        }
     }
 }

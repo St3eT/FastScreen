@@ -2,10 +2,6 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use windows::Win32::Foundation::ERROR_SUCCESS;
-use windows::Win32::System::Registry::*;
-use windows::core::w;
-
 use crate::settings::ThemeChoice;
 
 /// Colours as 0xRRGGBB.
@@ -78,21 +74,7 @@ pub fn is_dark(choice: ThemeChoice) -> bool {
     match choice {
         ThemeChoice::Light => false,
         ThemeChoice::Dark => true,
-        ThemeChoice::System => {
-            let (mut value, mut size) = (1u32, 4u32);
-            let status = unsafe {
-                RegGetValueW(
-                    HKEY_CURRENT_USER,
-                    w!(r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize"),
-                    w!("AppsUseLightTheme"),
-                    RRF_RT_REG_DWORD,
-                    None,
-                    Some((&raw mut value).cast()),
-                    Some(&mut size),
-                )
-            };
-            status == ERROR_SUCCESS && value == 0
-        }
+        ThemeChoice::System => crate::platform::system::is_dark(),
     }
 }
 

@@ -101,6 +101,15 @@ pub fn tools_position(sel: Rect, tools: (i32, i32), bar: Rect, monitor: Rect) ->
     .map_or((inside, y), |r| (r.x, r.y))
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct MonitorInfo {
+    /// What the system calls it.
+    pub handle: isize,
+    pub rect: Rect,
+    /// 1.0 at 100 % scaling.
+    pub scale: f32,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

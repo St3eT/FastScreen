@@ -1,6 +1,8 @@
 //! Real recordings of the real screen. Run with:
 //! cargo test --test recording -- --ignored --test-threads=1
 
+#![cfg(windows)]
+
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread::sleep;
@@ -9,7 +11,7 @@ use std::time::Duration;
 use fastscreen::geometry::Rect;
 use fastscreen::recorder::{AudioSource, RecordRequest, Recorder, RecorderEvent};
 use fastscreen::settings::RecordOptions;
-use fastscreen::win;
+use fastscreen::platform::system;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::*;
@@ -66,8 +68,8 @@ fn silent() -> RecordOptions {
 }
 
 fn start(name: &str, monitor: usize, at: (i32, i32, i32, i32), options: RecordOptions) -> (Recorder, PathBuf, Receiver<RecorderEvent>) {
-    win::set_dpi_awareness();
-    let m = win::monitors()[monitor];
+    system::set_dpi_awareness();
+    let m = system::monitors()[monitor];
     let path = std::env::temp_dir().join(format!("fastscreen-test-{name}.mp4"));
     let _ = std::fs::remove_file(&path);
     let region = Rect { x: m.rect.x + at.0, y: m.rect.y + at.1, w: at.2, h: at.3 };
@@ -176,12 +178,12 @@ fn missing_microphone_records_silence() {
 #[test]
 #[ignore = "records the screen"]
 fn video_matches_the_screen() {
-    win::set_dpi_awareness();
-    for i in 0..win::monitors().len() {
+    system::set_dpi_awareness();
+    for i in 0..system::monitors().len() {
         let (w, h) = (640, 480);
         let (r, path, rx) = start(&format!("match{i}"), i, (300, 200, w, h), silent());
         sleep(Duration::from_millis(700));
-        let m = win::monitors()[i].rect;
+        let m = system::monitors()[i].rect;
         let mut screen = vec![0u8; (w * h * 4) as usize];
         unsafe {
             let dc = GetDC(None);

@@ -5,20 +5,18 @@ mod model;
 
 use std::rc::Rc;
 
-use windows::Win32::Graphics::Direct2D::ID2D1Bitmap;
-
 use crate::app::{Msg, post};
 use crate::controls::{options_height, options_panel};
-use crate::geometry::{MARGIN, MIN_VIDEO, Rect, RecordBlock, can_record, toolbar_position, tools_position};
+use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, RecordBlock, can_record, toolbar_position, tools_position};
 use crate::i18n::{t, tf};
+use crate::platform;
 use crate::recorder::microphones;
 use crate::screenshot::Frozen;
 use crate::settings::RecordOptions;
 use crate::state;
-use crate::ui::canvas::{Align, Canvas, Font, R, measure};
+use crate::ui::canvas::{Align, Bitmap, Canvas, Font, R, measure};
 use crate::ui::widgets::{ButtonKind, MOD_CONTROL, Pointer, TEXT, Ui, VK_BACK, VK_ESCAPE, VK_RETURN, icons};
 use crate::ui::window::{Kind, View, Window};
-use crate::win::MonitorInfo;
 use drawing::{COLORS, Drawing, Tool, draw};
 use model::{Hit, Model};
 
@@ -26,7 +24,7 @@ const DIM: f32 = 0.5;
 
 struct Overlay {
     picture: Rc<Frozen>,
-    bitmap: Option<ID2D1Bitmap>,
+    bitmap: Option<Bitmap>,
     model: Model,
     drawing: Drawing,
     tool: Option<Tool>,
@@ -43,7 +41,7 @@ struct Overlay {
 /// A mouse position over nothing.
 const AWAY: (f32, f32) = (-1e6, -1e6);
 
-pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], options: RecordOptions, color: usize) -> windows::core::Result<Window> {
+pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], options: RecordOptions, color: usize) -> platform::Result<Window> {
     let (x, y) = picture.origin;
     let (w, h) = (picture.w, picture.h);
     let view = Overlay {

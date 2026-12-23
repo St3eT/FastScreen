@@ -1,11 +1,8 @@
-//! Takes a picture of the whole desktop and saves parts of it.
+//! A picture of the whole desktop and saving parts of it.
 
 use std::fs;
 use std::io::{self, BufWriter};
 use std::path::Path;
-
-use windows::Win32::Graphics::Gdi::*;
-use windows::Win32::UI::WindowsAndMessaging::*;
 
 use crate::geometry::Rect;
 use crate::settings::ImageFormat;
@@ -26,36 +23,6 @@ pub struct Frozen {
 }
 
 impl Frozen {
-    pub fn grab() -> windows::core::Result<Frozen> {
-        unsafe {
-            let [x, y, w, h] = [SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN].map(|m| GetSystemMetrics(m));
-            let screen = GetDC(None);
-            let memory = CreateCompatibleDC(Some(screen));
-            let header = BITMAPINFOHEADER {
-                biSize: size_of::<BITMAPINFOHEADER>() as u32,
-                biWidth: w,
-                biHeight: -h,
-                biPlanes: 1,
-                biBitCount: 32,
-                ..Default::default()
-            };
-            let info = BITMAPINFO { bmiHeader: header, ..Default::default() };
-            let mut bits = std::ptr::null_mut();
-            let result = CreateDIBSection(Some(screen), &info, DIB_RGB_COLORS, &mut bits, None, 0).and_then(|bitmap| {
-                let old = SelectObject(memory, bitmap.into());
-                let done = BitBlt(memory, 0, 0, w, h, Some(screen), x, y, SRCCOPY | CAPTUREBLT);
-                let _ = GdiFlush();
-                let bgra = std::slice::from_raw_parts(bits.cast::<u8>(), (w * h * 4) as usize).to_vec();
-                SelectObject(memory, old);
-                let _ = DeleteObject(bitmap.into());
-                done.map(|()| Frozen { origin: (x, y), w, h, bgra })
-            });
-            let _ = DeleteDC(memory);
-            ReleaseDC(None, screen);
-            result
-        }
-    }
-
     /// `r` is in screen pixels; anything outside the desktop is left out.
     pub fn crop(&self, r: Rect) -> Image {
         let (left, top) = ((r.x - self.origin.0).max(0), (r.y - self.origin.1).max(0));

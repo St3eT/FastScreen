@@ -1,11 +1,11 @@
 //! A short question with a few buttons.
 
-use crate::geometry::Rect;
+use crate::geometry::{MonitorInfo, Rect};
+use crate::platform;
 use crate::settings::Hotkey;
 use crate::ui::canvas::{Align, Font, R, measure};
 use crate::ui::widgets::{ButtonKind, ROW, TEXT, Ui, VK_ESCAPE, VK_RETURN};
 use crate::ui::window::{Kind, View, Window};
-use crate::win::MonitorInfo;
 
 const WIDTH: f32 = 420.0;
 const PAD: f32 = 20.0;
@@ -27,7 +27,7 @@ struct Dialog {
     answer: Option<Answer>,
 }
 
-pub fn ask(question: Question, monitor: MonitorInfo, answer: impl FnOnce(usize, Option<Hotkey>) + 'static) -> windows::core::Result<Window> {
+pub fn ask(question: Question, monitor: MonitorInfo, answer: impl FnOnce(usize, Option<Hotkey>) + 'static) -> platform::Result<Window> {
     let s = |v: f32| (v * monitor.scale).round();
     let width = s(WIDTH) - 2.0 * s(PAD);
     let text = measure(&question.text, Font::Text, s(TEXT), Some(width)).1;

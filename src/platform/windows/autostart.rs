@@ -6,7 +6,8 @@ use windows::Win32::Foundation::{ERROR_FILE_NOT_FOUND, WIN32_ERROR};
 use windows::Win32::System::Registry::*;
 use windows::core::{HSTRING, PCWSTR, Result, w};
 
-use crate::install::{is_installed, is_portable};
+use super::install::is_installed;
+use crate::args;
 
 const RUN: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Run");
 /// Where Task Manager keeps what the user switched off.
@@ -14,8 +15,8 @@ const APPROVED: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Explorer
 const NAME: PCWSTR = w!("FastScreen");
 
 fn run_command(exe: &Path, portable: bool) -> String {
-    let portable = if portable { " --portable" } else { "" };
-    format!("\"{}\" --background{portable}", exe.display())
+    let portable = if portable { format!(" {}", args::PORTABLE) } else { String::new() };
+    format!("\"{}\" {}{portable}", exe.display(), args::BACKGROUND)
 }
 
 fn approved(value: Option<&[u8]>) -> bool {
@@ -44,7 +45,7 @@ pub fn is_enabled() -> bool {
 
 fn write_command() -> Result<()> {
     let exe = std::env::current_exe().map_err(|e| windows::core::Error::new(windows::core::HRESULT(-1), e.to_string()))?;
-    let text = HSTRING::from(run_command(&exe, is_portable()));
+    let text = HSTRING::from(run_command(&exe, args::has(args::PORTABLE)));
     unsafe { RegSetKeyValueW(HKEY_CURRENT_USER, RUN, NAME, REG_SZ.0, Some(text.as_ptr().cast()), (text.len() as u32 + 1) * 2).ok() }
 }
 
@@ -78,7 +79,7 @@ fn program_of(command: &str) -> &Path {
 /// Follows the program when its file was moved or installed. Never switches it
 /// on, and a copy started from elsewhere does not take over a working entry.
 pub fn repair_path() -> Result<()> {
-    let expected = std::env::current_exe().map(|e| run_command(&e, is_portable())).unwrap_or_default();
+    let expected = std::env::current_exe().map(|e| run_command(&e, args::has(args::PORTABLE))).unwrap_or_default();
     match command() {
         Some(c) if needs_repair(&c, &expected, is_installed(), program_of(&c).exists()) => write_command(),
         _ => Ok(()),

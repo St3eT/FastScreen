@@ -16,24 +16,19 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Interface, PCWSTR, PWSTR, w};
 
+use super::autostart;
+use super::net::sha256;
+use super::shell::MAIN_CLASS;
+use super::system::known_folder;
 use crate::log::log;
-use crate::{app, autostart, update, win};
+use crate::{args, update};
 
-/// Runs the program from where it is.
-pub const PORTABLE: &str = "--portable";
-/// Given to the installed program when it starts for the first time.
-pub const INSTALLED: &str = "--installed";
-pub const UNINSTALL: &str = "--uninstall";
 /// Entry in the Windows list of installed programs.
 const ENTRY: PCWSTR = w!(r"Software\Microsoft\Windows\CurrentVersion\Uninstall\FastScreen");
 
 struct Places {
     exe: PathBuf,
     link: PathBuf,
-}
-
-pub fn is_portable() -> bool {
-    std::env::args().any(|a| a == PORTABLE)
 }
 
 /// Development builds stay where they are, unless a test gives them a folder.
@@ -46,7 +41,7 @@ fn places() -> Option<Places> {
         let d = test_folder()?;
         (d.join("Programs"), d.join("Start"))
     } else {
-        (win::known_folder(&FOLDERID_LocalAppData)?.join("Programs"), win::known_folder(&FOLDERID_Programs)?)
+        (known_folder(&FOLDERID_LocalAppData)?.join("Programs"), known_folder(&FOLDERID_Programs)?)
     };
     Some(Places { exe: programs.join("FastScreen").join("FastScreen.exe"), link: start.join("FastScreen.lnk") })
 }
@@ -90,7 +85,7 @@ fn place(program: &[u8], target: &Path) -> Result<()> {
     if let Some(dir) = target.parent() {
         fs::create_dir_all(dir)?;
     }
-    update::store(target, program, &update::sha256(program))?;
+    update::store(target, program, &sha256(program))?;
     if target.exists() { update::swap(target) } else { fs::rename(update::beside(target, "new"), target) }
 }
 
@@ -110,7 +105,7 @@ fn shortcut(link: &Path, exe: &Path) -> Result<()> {
 fn close_running() -> Result<()> {
     unsafe {
         let mut window = None;
-        while let Ok(next) = FindWindowExW(None, window, app::MAIN_CLASS, None) {
+        while let Ok(next) = FindWindowExW(None, window, MAIN_CLASS, None) {
             window = Some(next);
             let mut id = 0;
             GetWindowThreadProcessId(next, Some(&mut id));
@@ -155,10 +150,10 @@ pub fn hand_over(background: bool) -> bool {
             if let Err(e) = shortcut(&p.link, &p.exe) {
                 log(&format!("shortcut: {e}"));
             }
-            command.arg(INSTALLED);
+            command.arg(args::INSTALLED);
         }
         if background {
-            command.arg("--background");
+            command.arg(args::BACKGROUND);
         }
         // Not the folder of the download, which would stay in use.
         if let Some(dir) = p.exe.parent() {
@@ -185,7 +180,7 @@ pub fn register() {
         .and_then(|()| set(w!("Publisher"), "St3eT"))
         .and_then(|()| set(w!("DisplayIcon"), &exe.to_string()))
         .and_then(|()| set(w!("InstallLocation"), &folder))
-        .and_then(|()| set(w!("UninstallString"), &format!("\"{exe}\" {UNINSTALL}")))
+        .and_then(|()| set(w!("UninstallString"), &format!("\"{exe}\" {}", args::UNINSTALL)))
         .and_then(|()| flag(w!("NoModify")))
         .and_then(|()| flag(w!("NoRepair")));
     if let Err(e) = done {
@@ -195,7 +190,7 @@ pub fn register() {
 
 /// Uninstalls from the running program, as Windows would.
 pub fn start_uninstall() -> Result<()> {
-    Command::new(std::env::current_exe()?).arg(UNINSTALL).spawn().map(|_| ())
+    Command::new(std::env::current_exe()?).arg(args::UNINSTALL).spawn().map(|_| ())
 }
 
 /// Moves the program to a temporary folder, which Windows clears on its own.
@@ -203,7 +198,7 @@ fn move_away(exe: &Path) -> Result<()> {
     let name = format!("FastScreen-removed-{}.exe", std::process::id());
     fs::rename(exe, std::env::temp_dir().join(&name)).or_else(|_| {
         // The usual one may be on another drive, where a file cannot be renamed to.
-        let near = win::known_folder(&FOLDERID_LocalAppData).ok_or_else(|| Error::other("no local folder"))?.join("Temp");
+        let near = known_folder(&FOLDERID_LocalAppData).ok_or_else(|| Error::other("no local folder"))?.join("Temp");
         fs::create_dir_all(&near)?;
         fs::rename(exe, near.join(&name))
     })

@@ -6,15 +6,15 @@ use std::rc::Rc;
 
 use crate::app::{Msg, post};
 use crate::controls::options_panel;
-use crate::geometry::Rect;
+use crate::geometry::{MonitorInfo, Rect};
 use crate::hotkey;
 use crate::i18n::{Lang, t};
+use crate::platform::{self, system};
 use crate::recorder::microphones;
 use crate::settings::{ImageFormat, Settings, ThemeChoice};
 use crate::ui::canvas::{Align, Font, R};
 use crate::ui::widgets::{ButtonKind, ROW, Ui, VK_ESCAPE, VK_RETURN};
 use crate::ui::window::{Kind, View, Window};
-use crate::win::{self, MonitorInfo};
 
 const SIZE: (f32, f32) = (560.0, 400.0);
 
@@ -42,7 +42,7 @@ struct SettingsView {
     listening: bool,
 }
 
-pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo) -> windows::core::Result<(Window, Rc<RefCell<Draft>>)> {
+pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo) -> platform::Result<(Window, Rc<RefCell<Draft>>)> {
     let draft = Rc::new(RefCell::new(Draft { settings: settings.clone(), autostart, opened_with: settings.clone(), autostart_before: autostart }));
     let (w, h) = ((SIZE.0 * monitor.scale) as i32, (SIZE.1 * monitor.scale) as i32);
     let m = monitor.rect;
@@ -101,9 +101,9 @@ impl SettingsView {
         ui.dropdown(rows.pair(ui, t("menu_theme")), &names, &mut chosen);
         d.settings.theme = themes[chosen];
 
-        let images = d.settings.image_dir.clone().unwrap_or_else(win::default_image_dir);
+        let images = d.settings.image_dir.clone().unwrap_or_else(system::default_image_dir);
         folder_row(ui, rows, t("image_dir"), &images, Folder::Images);
-        let videos = d.settings.video_dir.clone().unwrap_or_else(win::default_video_dir);
+        let videos = d.settings.video_dir.clone().unwrap_or_else(system::default_video_dir);
         folder_row(ui, rows, t("video_dir"), &videos, Folder::Videos);
     }
 

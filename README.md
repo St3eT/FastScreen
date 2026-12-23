@@ -2,7 +2,7 @@
   <img src="assets/icon.png" width="96" alt="">
   <h1>Fastscreen</h1>
   <p><b>Select an area. Save a screenshot, or record a video of it.</b></p>
-  <p><a href="https://github.com/St3eT/Fastscreen/releases/latest">Download for Windows</a> · <a href="README.cs.md">Česky</a></p>
+  <p><a href="https://github.com/St3eT/Fastscreen/releases/latest">Download for Windows</a></p>
 </div>
 
 ![Selected area with the toolbar and video options](docs/images/select.png)
@@ -39,7 +39,7 @@ If another program already uses PrtSc, Fastscreen offers a different shortcut.
 | R | Record the area |
 | Esc or right click | Cancel |
 
-A left click on the tray icon does the same as PrtSc. A right click opens the menu.
+A left click on the tray icon opens the selection. A right click opens the menu.
 
 ## Settings
 

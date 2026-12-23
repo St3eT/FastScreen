@@ -294,6 +294,12 @@ unsafe extern "system" fn procedure(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM
                 let key = Key { vk: wp.0 as u32, modifiers: modifiers() };
                 host.run(hwnd, None, Input { key: Some(key), ..Default::default() });
             }
+            WM_KILLFOCUS => {
+                if let Ok(mut s) = host.state.try_borrow_mut() {
+                    s.stop_listening();
+                }
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
             WM_SYSCHAR => {} // no beep for Alt combinations
             WM_TIMER => host.run(hwnd, None, Input { timer: true, ..Default::default() }),
             WM_SETCURSOR if lp.0 as u32 & 0xFFFF == HTCLIENT => {

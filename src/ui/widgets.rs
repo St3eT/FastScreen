@@ -63,6 +63,8 @@ pub struct Input {
 struct Popup {
     id: u32,
     rect: R,
+    /// Height of one item.
+    row: f32,
     pressed: Option<usize>,
 }
 
@@ -123,6 +125,13 @@ pub struct Ui<'a> {
 
 const AWAY: (f32, f32) = (-1e6, -1e6);
 
+impl UiState {
+    /// The window lost the keyboard.
+    pub fn stop_listening(&mut self) {
+        self.listening = None;
+    }
+}
+
 impl<'a> Ui<'a> {
     pub fn new(state: &'a mut UiState, canvas: Option<&'a Canvas>, mut input: Input, palette: &'static Palette, scale: f32, area: R) -> Self {
         let list_mouse = input.mouse;
@@ -130,7 +139,7 @@ impl<'a> Ui<'a> {
         // An open list sits on top of everything and takes the mouse first.
         if let Some(p) = &mut state.popup {
             let inside = p.rect.contains(input.mouse);
-            let row = inside.then(|| ((input.mouse.1 - p.rect.y) / (ROW * scale)) as usize);
+            let row = inside.then(|| ((input.mouse.1 - p.rect.y) / p.row) as usize);
             let (pressed, released) = (input.pressed, input.released);
             input.pressed = false;
             input.released = false;
@@ -180,6 +189,11 @@ impl<'a> Ui<'a> {
         hit
     }
 
+    /// Whether a shortcut field waits for its keys.
+    pub fn is_listening(&self) -> bool {
+        self.state.listening.is_some()
+    }
+
     /// Draws the open list and moves the focus. Call last.
     pub fn end(&mut self) {
         if let Some(k) = self.input.key.filter(|k| k.vk == VK_TAB) {
@@ -199,6 +213,10 @@ impl<'a> Ui<'a> {
         }
         if self.input.released {
             self.state.active = None;
+        }
+        // The field is not shown any more.
+        if self.state.listening.is_some_and(|id| !self.order.contains(&id)) {
+            self.state.listening = None;
         }
         if let (Some(c), Some((rect, items, chosen))) = (self.canvas, self.list.take()) {
             let p = self.palette;
@@ -237,7 +255,9 @@ impl<'a> Ui<'a> {
         }
         let focused = self.state.focus == Some(id);
         let mut clicked = hover && self.input.released && self.state.active == Some(id);
-        if focused && self.state.listening.is_none() && (self.take_key(VK_SPACE, 0) || self.take_key(VK_RETURN, 0)) {
+        // Enter belongs to the window unless the keyboard brought the focus here.
+        let enter = self.state.show_focus;
+        if focused && self.state.listening.is_none() && (self.take_key(VK_SPACE, 0) || enter && self.take_key(VK_RETURN, 0)) {
             clicked = true;
         }
         (hover, clicked, focused && self.state.show_focus)
@@ -345,10 +365,11 @@ impl<'a> Ui<'a> {
         }
         let (hover, clicked, focused) = self.control(id, r);
         if clicked {
-            let height = ROW * self.scale * items.len() as f32;
+            let row = ROW * self.scale;
+            let height = row * items.len() as f32;
             let below = r.bottom() + self.s(POPUP_GAP);
             let y = if below + height <= self.area.bottom() { below } else { (self.area.bottom() - height).max(self.area.y) };
-            self.state.popup = Some(Popup { id, rect: R::new(r.x, y, r.w, height), pressed: None });
+            self.state.popup = Some(Popup { id, rect: R::new(r.x, y, r.w, height), row, pressed: None });
         }
         if self.state.focus == Some(id) {
             if self.take_key(VK_DOWN, 0) {
@@ -617,5 +638,51 @@ mod tests {
         assert_eq!(run(key(0x53, MOD_CONTROL | MOD_SHIFT)), Hotkey { modifiers: 6, vk: 0x53 });
         // Not listening any more.
         assert_eq!(run(key(0x44, MOD_CONTROL)), Hotkey { modifiers: 6, vk: 0x53 });
+    }
+
+    #[test]
+    fn dropdown_picks_the_drawn_row_when_the_view_sets_its_own_scale() {
+        let mut s = UiState::default();
+        let items = ["one".to_owned(), "two".to_owned(), "three".to_owned()];
+        let mut chosen = 0;
+        let mut run = |input: Input| {
+            pass(&mut s, input, |ui| {
+                ui.scale = 1.5;
+                ui.dropdown(BOX, &items, &mut chosen);
+            });
+            chosen
+        };
+        run(press(20.0, 20.0));
+        run(release(20.0, 20.0));
+        let y = BOX.bottom() + POPUP_GAP * 1.5 + ROW * 1.5 * 1.5;
+        run(press(20.0, y));
+        assert_eq!(run(release(20.0, y)), 1);
+    }
+
+    #[test]
+    fn enter_is_left_to_the_window_after_a_mouse_click() {
+        let mut s = UiState::default();
+        let mut on = false;
+        let mut run = |input: Input| {
+            let enter = pass(&mut s, input, |ui| {
+                ui.checkbox(BOX, "a", &mut on);
+                ui.take_key(VK_RETURN, 0)
+            });
+            (on, enter)
+        };
+        run(press(20.0, 20.0));
+        assert_eq!(run(release(20.0, 20.0)), (true, false));
+        assert_eq!(run(key(VK_RETURN, 0)), (true, true));
+    }
+
+    #[test]
+    fn hidden_hotkey_field_stops_listening() {
+        let mut s = UiState::default();
+        let mut hk = Hotkey { modifiers: 0, vk: 0x2C };
+        pass(&mut s, press(20.0, 20.0), |ui| ui.hotkey_field(BOX, &mut hk));
+        pass(&mut s, release(20.0, 20.0), |ui| ui.hotkey_field(BOX, &mut hk));
+        assert!(s.listening.is_some());
+        pass(&mut s, Input::default(), |_| ());
+        assert!(s.listening.is_none());
     }
 }

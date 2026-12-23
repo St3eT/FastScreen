@@ -75,7 +75,9 @@ impl View for Dialog {
             x -= ui.s(8.0);
         }
         if ui.take_key(VK_RETURN, 0) {
-            chosen = Some(0);
+            // Enter never confirms a loss.
+            let safe = self.question.buttons.iter().position(|(_, kind)| *kind != ButtonKind::Danger);
+            chosen = safe;
         } else if ui.take_key(VK_ESCAPE, 0) {
             chosen = Some(self.question.buttons.len() - 1);
         }

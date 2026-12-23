@@ -36,6 +36,7 @@ struct SettingsView {
     tab: usize,
     microphones: Vec<(String, String)>,
     hotkey_taken: bool,
+    listening: bool,
 }
 
 pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo) -> windows::core::Result<(Window, Rc<RefCell<Draft>>)> {
@@ -49,6 +50,7 @@ pub fn open(settings: &Settings, autostart: bool, monitor: MonitorInfo) -> windo
         tab: 0,
         microphones: microphones(),
         hotkey_taken: false,
+        listening: false,
     };
     Ok((Window::create(Kind::Dialog, t("settings_title"), place, monitor.scale, Box::new(view))?, draft))
 }
@@ -157,6 +159,13 @@ impl View for SettingsView {
                 let r = R::new(rows.x, rows.y, rows.w, 0.0);
                 options_panel(ui, r, &mut self.draft.borrow_mut().settings.record, &self.microphones, None);
             }
+        }
+
+        // The global shortcut would swallow the keys the field waits for.
+        let listening = self.tab == 1 && ui.is_listening();
+        if listening != self.listening {
+            self.listening = listening;
+            post(Msg::HotkeyListening(listening));
         }
 
         let h = ui.s(32.0);

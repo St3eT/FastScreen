@@ -57,6 +57,9 @@ pub enum Msg {
     AutostartAnswer(bool),
     HotkeyAnswer(Hotkey),
     Browse(Folder),
+    Picked(Folder, PathBuf),
+    /// The shortcut field in Settings waits for keys, or stopped waiting.
+    HotkeyListening(bool),
     SettingsAccepted,
     SettingsClosed,
     NotificationClicked,
@@ -81,11 +84,25 @@ pub fn post(msg: Msg) {
 /// the rest to the outer one.
 fn drain() {
     APP.with(|app| {
-        let Ok(mut app) = app.try_borrow_mut() else { return };
-        let Some(app) = app.as_mut() else { return };
         loop {
-            let Some(msg) = QUEUE.lock().unwrap().pop_front() else { return };
-            app.handle(msg);
+            // The folder window stays open for long, the program has to work meanwhile.
+            let browse = {
+                let Ok(mut app) = app.try_borrow_mut() else { return };
+                let Some(app) = app.as_mut() else { return };
+                let Some(msg) = QUEUE.lock().unwrap().pop_front() else { return };
+                match msg {
+                    Msg::Browse(which) => app.browse(which),
+                    msg => {
+                        app.handle(msg);
+                        None
+                    }
+                }
+            };
+            if let Some((owner, which, current)) = browse
+                && let Some(chosen) = pick_folder(owner, &current)
+            {
+                post(Msg::Picked(which, chosen));
+            }
         }
     });
 }
@@ -234,14 +251,21 @@ impl App {
                 if yes && let Err(e) = autostart::set(true) {
                     log(&format!("autostart: {e}"));
                 }
+                self.close_question();
                 self.check_hotkey();
             }
             Msg::HotkeyAnswer(h) => {
                 self.settings.hotkey = h;
                 self.store();
+                self.close_question();
                 self.check_hotkey();
             }
-            Msg::Browse(which) => self.browse(which),
+            Msg::Browse(_) => {} // handled by `drain`
+            Msg::Picked(which, folder) => self.picked(which, folder),
+            Msg::HotkeyListening(true) => hotkey::unregister(self.window),
+            Msg::HotkeyListening(false) => {
+                let _ = hotkey::register(self.window, self.settings.hotkey);
+            }
             Msg::SettingsAccepted => self.accept_settings(),
             Msg::SettingsClosed => {
                 self.settings_window = None;
@@ -278,7 +302,8 @@ impl App {
             }
             Action::StopRecording => {
                 self.controls = None;
-                if let Some(r) = self.recorder.take() {
+                // Kept until the file is complete, so that quitting can wait for it.
+                if let Some(r) = &self.recorder {
                     r.stop();
                 }
             }
@@ -425,6 +450,13 @@ impl App {
         self.question = dialog::ask(q, active_monitor(), answer).inspect_err(|e| log(&format!("question: {e}"))).ok();
     }
 
+    /// An answered question closes only after its answer; make room for the next one.
+    fn close_question(&mut self) {
+        if let Some(w) = self.question.take().filter(|w| w.exists()) {
+            w.destroy();
+        }
+    }
+
     fn ask_autostart(&mut self) {
         let q = dialog::Question {
             title: t("ask_autostart_title").into(),
@@ -537,13 +569,10 @@ impl App {
             w.to_front();
             return;
         }
-        // The window must be able to receive the current shortcut as a key press.
-        hotkey::unregister(self.window);
         match settings_window::open(&self.settings, autostart::is_enabled(), active_monitor()) {
             Ok(s) => self.settings_window = Some(s),
             Err(e) => {
                 log(&format!("settings window: {e}"));
-                self.check_hotkey();
             }
         }
     }
@@ -563,20 +592,23 @@ impl App {
         self.apply_look();
     }
 
-    fn browse(&mut self, which: Folder) {
-        let Some((window, draft)) = &self.settings_window else { return };
+    fn browse(&self, which: Folder) -> Option<(HWND, Folder, PathBuf)> {
+        let (window, _) = self.settings_window.as_ref()?;
         let current = match which {
             Folder::Images => self.image_dir(),
             Folder::Videos => self.video_dir(),
         };
-        if let Some(chosen) = pick_folder(window.0, &current) {
-            let mut d = draft.borrow_mut();
-            match which {
-                Folder::Images => d.settings.image_dir = Some(chosen),
-                Folder::Videos => d.settings.video_dir = Some(chosen),
-            }
-            window.invalidate();
+        Some((window.0, which, current))
+    }
+
+    fn picked(&mut self, which: Folder, folder: PathBuf) {
+        let Some((window, draft)) = &self.settings_window else { return };
+        let mut d = draft.borrow_mut();
+        match which {
+            Folder::Images => d.settings.image_dir = Some(folder),
+            Folder::Videos => d.settings.video_dir = Some(folder),
         }
+        window.invalidate();
     }
 }
 

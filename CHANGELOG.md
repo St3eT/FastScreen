@@ -13,15 +13,3 @@ First version.
 - Czech, Slovak, English, German, Polish and Spanish.
 
 Known limits: a video covers one monitor only, very large areas are scaled down to fit 4096 × 2304, and the program is not signed, so Windows may show a warning on the first start.
-
----
-
-První verze.
-
-- Výběr oblasti klávesou PrtSc nebo kliknutím na ikonu u hodin, pak uložení, kopírování nebo nahrávání videa.
-- Screenshoty v PNG nebo JPEG.
-- Video v MP4 (H.264 a AAC) s 30 nebo 60 snímky za sekundu, se zvukem počítače, mikrofonem, kurzorem a odpočtem. Nahrávání jde pozastavit i zahodit.
-- Okno Nastavení, světlý a tmavý vzhled, spouštění s Windows.
-- Čeština, slovenština, angličtina, němčina, polština a španělština.
-
-Známá omezení: video zabere jen jeden monitor, velmi velké oblasti se zmenší do 4096 × 2304 a program není podepsaný, takže Windows může při prvním spuštění zobrazit varování.

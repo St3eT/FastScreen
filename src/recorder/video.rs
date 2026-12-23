@@ -94,7 +94,8 @@ fn texture(device: &ID3D11Device, width: u32, height: u32) -> Res<ID3D11Texture2
 pub struct Source {
     pub device: ID3D11Device,
     shared: Arc<Shared>,
-    control: CaptureControl<Handler, RecordError>,
+    /// `None` only while being dropped.
+    control: Option<CaptureControl<Handler, RecordError>>,
 }
 
 impl Source {
@@ -138,7 +139,7 @@ impl Source {
         loop {
             let first = shared.gpu.lock().unwrap().clone();
             if let Some((device, _)) = first {
-                return Ok(Self { device, shared, control });
+                return Ok(Self { device, shared, control: Some(control) });
             }
             if began.elapsed() > Duration::from_secs(3) || shared.lost.load(Ordering::SeqCst) || control.is_finished() {
                 let _ = control.stop();
@@ -150,7 +151,7 @@ impl Source {
 
     /// Fails once the monitor is disconnected or changes its resolution.
     pub fn check(&self) -> Res<()> {
-        if self.shared.lost.load(Ordering::SeqCst) || self.control.is_finished() {
+        if self.shared.lost.load(Ordering::SeqCst) || self.control.as_ref().is_none_or(|c| c.is_finished()) {
             return Err("the monitor was disconnected or changed".into());
         }
         Ok(())
@@ -163,7 +164,13 @@ impl Source {
         }
     }
 
-    pub fn stop(self) {
-        let _ = self.control.stop();
+}
+
+/// Capturing would otherwise go on after an error.
+impl Drop for Source {
+    fn drop(&mut self) {
+        if let Some(c) = self.control.take() {
+            let _ = c.stop();
+        }
     }
 }

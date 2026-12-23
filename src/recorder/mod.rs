@@ -147,7 +147,8 @@ impl Recorder {
     }
 
     /// Finishes in the background and ends with an event.
-    pub fn stop(self) {
+    /// Keep the recorder until then to be able to wait for the file.
+    pub fn stop(&self) {
         self.end(STOP);
     }
 
@@ -190,7 +191,7 @@ fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<()>>) {
             let result = record(session, &request, &source, &encoder);
             session.listening.store(false, Ordering::SeqCst);
             let finalized = encoder.finish();
-            source.stop();
+            drop(source);
             conclude(session, &path, result, finalized);
         }
     }

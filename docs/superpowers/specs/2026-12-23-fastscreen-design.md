@@ -169,6 +169,10 @@ MP4, obraz H.264 (přehraje se skoro všude), zvuk AAC 48 kHz stereo. Zvuk poč�
 - **Ukončení programu nebo odhlášení při nahrávání:** nejdřív se dokončí soubor. Při pádu programu nebo výpadku proudu může být rozdělané video nepoužitelné; první verze to neřeší.
 - Technické podrobnosti jdou do záznamu v `%LOCALAPPDATA%\Fastscreen`.
 
+### Vydávání verzí
+
+Každá verze vyjde na GitHubu jako samostatný release s popsanými změnami **[zadání]** a hotovým `.exe`. Release vytvoří GitHub Actions po odeslání značky `vX.Y.Z`; popis bere z oddílu dané verze v `CHANGELOG.md` a bez něj skončí chybou **[návrh]**. Značku a push dělá uživatel nebo Claude až na jeho pokyn.
+
 ## Části programu
 
 | Část | Odpovědnost |

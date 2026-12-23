@@ -276,3 +276,12 @@ pub fn copy_image(img: &Image) -> Result<(), ClipboardBusy>;  pub fn copy_file(p
 - [ ] **Step 3: Sestavit:** `cargo test && cargo clippy -- -D warnings && cargo build --release` → bez chyb. `dumpbin /dependents target\release\fastscreen.exe` neobsahuje `VCRUNTIME`.
 - [ ] **Step 4: Projít seznam** a zapsat skutečné výsledky, včetně čtyřminutového videa (`trial --verify`), paměti v klidu do 30 MB a přehrání v prohlížeči. Co nejde ověřit (Windows 10, odhlášení), označit jako neověřené.
 - [ ] **Step 5: README** česky a anglicky: co program umí, zkratky, sestavení, známá omezení. Commit `docs: readme and test results`.
+
+### Task 11: Vydávání verzí
+
+**Files:** Create: `CHANGELOG.md`, `.github/workflows/release.yml`
+
+- [ ] **Step 1: `CHANGELOG.md`** česky, oddíl `## 0.1.0` se seznamem funkcí a známých omezení.
+- [ ] **Step 2: Workflow** při značce `v*`: ověří, že značka odpovídá verzi v `Cargo.toml`, spustí testy, sestaví `fastscreen.exe`, z changelogu vezme oddíl verze (prázdný = chyba) a vytvoří release s `.exe` a jeho SHA-256.
+- [ ] **Step 3: Ověřit** výběr oddílu a kontrolu verze místně, stejnými příkazy jako ve workflow. Samotný release jde ověřit až po pushi, který schvaluje uživatel.
+- [ ] **Step 4:** Commit `ci: publish releases from tags`.

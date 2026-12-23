@@ -10,9 +10,12 @@
 ## What it does
 
 - **Screenshots:** press PrtSc, drag an area, then save it as PNG or JPEG, or copy it.
-- **Drawing:** put arrows, frames and text over a screenshot, or hide a part of it behind coarse squares.
+- **Drawing:** arrows, lines, frames, ellipses, a pen, a highlighter, text and numbered steps in six colors and three sizes, or coarse squares that hide a part of the picture. Finished shapes can be moved.
 - **Watermark:** repeat your own text over the whole screenshot, for example the name of the person you send it to. If the picture gets around, you can tell whose copy it was. Off by default.
 - **Video of the same area:** MP4 at 30 or 60 frames per second, as a small file or in high quality.
+- **Video of one window** (Windows): click a window instead of dragging. The video follows it when it moves and does not show what covers it.
+- **Trimming and GIF** (Windows): cut off the beginning and the end of a video, save the rest as a new video or as a GIF.
+- **Camera** (Windows): put a small picture from your camera over the recorded area and drag it where you like.
 - **Sound:** computer sound, a microphone, or both.
 - **Control while recording:** pause, stop or discard. The frame and the panel never appear in the video.
 - **Ready to paste:** a finished video is on the clipboard as a file.
@@ -60,10 +63,17 @@ On Wayland the system asks for permission to take a screenshot and to record a m
 | Ctrl+S | Save the screenshot |
 | Ctrl+C or Enter | Copy the screenshot |
 | R | Record the area |
-| Ctrl+Z | Undo the last drawing |
+| Space, ← and → | In the video editor: play, one picture back or forward |
+| Ctrl+Z, Ctrl+Y | Undo and redo the drawing |
 | Esc or right click | Finish typing, put the tool away, then cancel |
 
 A left click on the tray icon opens the selection. A right click opens the menu.
+
+## Trimming a video
+
+Right-click the tray icon and choose **Edit last video…**, or turn on **Edit after recording** in the video options. Drag the ends of the blue track to choose the part to keep. The original video always stays, the result is a new file. The preview plays without sound, the saved video has it.
+
+A GIF can have at most one minute and is at most 800 pixels wide or high.
 
 ## Settings
 
@@ -86,6 +96,7 @@ To run it from another place, such as a USB drive, without installing, start it 
 ## Known limits
 
 - A video covers one monitor only and needs an area of at least 64 × 64 pixels.
+- A window that is partly outside its monitor is recorded as an ordinary area, and so is a window when the camera is on.
 - Areas larger than 4096 × 2304 are scaled down in the video.
 - On Windows 10 the system may draw a yellow border around the recorded monitor.
 - On Linux and Wayland the selection covers only the monitor with the mouse, and a desktop scaled above 100 % may give less sharp pictures.

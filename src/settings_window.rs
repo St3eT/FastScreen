@@ -249,11 +249,11 @@ mod pictures {
             listening: false,
             shown: Rc::new(RefCell::new(Shown { look: Look::Found("9.9.9".into()), checked: Some("2026-12-23 15:04".into()) })),
         };
-        window_picture("settings-dark", &mut view, (560, 400), 1.0, ThemeChoice::Dark);
+        window_picture("settings-dark", &mut view, (560, 440), 1.0, ThemeChoice::Dark);
         view.tab = 3;
-        window_picture("settings-video-light", &mut view, (560, 400), 1.5, ThemeChoice::Light);
+        window_picture("settings-video-light", &mut view, (560, 440), 1.5, ThemeChoice::Light);
         view.tab = 4;
-        window_picture("settings-updates", &mut view, (560, 400), 1.0, ThemeChoice::Dark);
+        window_picture("settings-updates", &mut view, (560, 440), 1.0, ThemeChoice::Dark);
     }
 }
 

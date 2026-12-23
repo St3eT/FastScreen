@@ -1,7 +1,6 @@
 # The next features
 
-Approved in one go ("do everything proposed"). Every part is a version of its
-own. Windows comes first; Linux and Mac hide what they cannot do yet.
+Approved in one go ("do everything proposed"). Windows comes first; Linux and Mac hide what they cannot do yet.
 
 1. **Trimming and GIF.** A window with a preview, a track with two ends and
    buttons *Save video* and *Save GIF*. Opens from the menu of the icon (last

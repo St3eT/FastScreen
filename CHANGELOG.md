@@ -2,6 +2,14 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.4.0
+
+- Trim a finished video and save the part you want as a new video or as a GIF. Open it with **Edit last video…** in the tray menu, or turn on **Edit after recording** in the video options. The original always stays. Windows only for now.
+- Record one window: click it instead of dragging an area. The video follows the window when it moves and does not show what covers it. Windows only for now.
+- Camera: a small picture from your camera over the recorded area, which you can drag. It is off until you choose a camera in the video options. Windows only for now, and **not yet tested with a real camera**.
+- More drawing tools: line, ellipse, pen, highlighter and numbered steps, in three sizes. Finished shapes can be moved with the mouse, and Ctrl+Y brings back what Ctrl+Z removed.
+- Videos of HDR monitors should have the right colors. **This has not been tested on a real HDR monitor yet**, so please report how it looks.
+
 ## 1.3.0
 
 - Watermark: your own text, such as the name of the recipient, repeated over the whole screenshot. It is off until you turn it on beside the selection, and the text is remembered. It discourages passing a picture on, but someone determined can still retouch it. Videos cannot have it.

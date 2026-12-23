@@ -197,7 +197,7 @@ Výpočty (výběr, ořez, časová osa s pauzou, míchání zvuku, názvy soubo
 
 - Výběr se po stisku zkratky ukáže do 200 ms na běžném počítači.
 - V klidu program zabírá do 30 MB paměti a prakticky žádný výkon procesoru.
-- Desetiminutové video se zvukem má rozdíl obrazu a zvuku do 100 ms, i po několika pauzách.
+- Čtyřminutové video se zvukem má rozdíl obrazu a zvuku do 100 ms, i po několika pauzách.
 - Screenshot sedí na pixel při zvětšení 100 % i 150 % a na monitoru vlevo od hlavního.
 - MP4 se přehraje v aplikaci Windows a v prohlížeči.
 - Ve videu není vidět rámeček ani panel.

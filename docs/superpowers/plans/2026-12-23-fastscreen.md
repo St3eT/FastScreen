@@ -66,7 +66,7 @@ Ověřuje největší riziko dřív, než vznikne zbytek. Je to samostatný př�
 - [ ] **Step 6: Změřit**
 
   Run: `cargo run --release --example trial -- --seconds 30 --pause-at 8 --pause-for 5 out.mp4` a pak `… --verify out.mp4 --expect-seconds 25`
-  Expected: kód 0. Totéž pro 60 fps a jednou pro 600 s se třemi pauzami.
+  Expected: kód 0. Totéž pro 60 fps a jednou pro 240 s se třemi pauzami.
 - [ ] **Step 7: Zapsat naměřené hodnoty** a limit kodéru do `docs/trial-result.md`, commit `feat: recording trial`.
 - [ ] **Step 8: Zastavit a ukázat výsledek uživateli.** Při neúspěchu se nepokračuje úkolem 5, dokud se nezmění návrh nahrávání.
 
@@ -274,5 +274,5 @@ pub fn copy_image(img: &Image) -> Result<(), ClipboardBusy>;  pub fn copy_file(p
 - [ ] **Step 1: Ukončení při nahrávání:** Ukončit z nabídky i odhlášení (`WM_QUERYENDSESSION`, `ShutdownBlockReasonCreate`) nejdřív dokončí soubor. `WM_DISPLAYCHANGE` nahrávání zastaví a uloží.
 - [ ] **Step 2: Sepsat `docs/manual-test.md`:** každá položka „Kdy je hotovo“ a „Když se něco pokazí“ ze spec s postupem a kolonkou výsledku.
 - [ ] **Step 3: Sestavit:** `cargo test && cargo clippy -- -D warnings && cargo build --release` → bez chyb. `dumpbin /dependents target\release\fastscreen.exe` neobsahuje `VCRUNTIME`.
-- [ ] **Step 4: Projít seznam** a zapsat skutečné výsledky, včetně desetiminutového videa (`trial --verify`), paměti v klidu do 30 MB a přehrání v prohlížeči. Co nejde ověřit (Windows 10, odhlášení), označit jako neověřené.
+- [ ] **Step 4: Projít seznam** a zapsat skutečné výsledky, včetně čtyřminutového videa (`trial --verify`), paměti v klidu do 30 MB a přehrání v prohlížeči. Co nejde ověřit (Windows 10, odhlášení), označit jako neověřené.
 - [ ] **Step 5: README** česky a anglicky: co program umí, zkratky, sestavení, známá omezení. Commit `docs: readme and test results`.

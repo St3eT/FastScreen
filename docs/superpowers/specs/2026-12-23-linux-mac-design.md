@@ -75,6 +75,8 @@ Verze pro Windows se nesmí zhoršit: zůstane jeden malý `.exe` bez dalších 
 | 5. Mac: screenshot a kreslení | zkušební verze | jen sestavení a testy na GitHubu |
 | 6. Mac: video a zvuk | zkušební verze | jen sestavení a testy na GitHubu |
 
+**Krok 1 je hotový.** Mimo `src/platform/windows` už program Windows nezmiňuje. `src/platform/unsupported.rs` je prázdná náhrada, díky které jde hranici kdykoli ověřit: `cargo clippy --lib --bins --target x86_64-unknown-linux-gnu -- -D warnings`. Nový systém nabídne stejné moduly a funkce jako ona.
+
 Každý krok jde vydat samostatně. **Linux jde první, protože ho můžeme opravdu vyzkoušet.** U Macu je i s testy pravděpodobné, že první verze nebude u někoho fungovat a opravy půjdou podle hlášení.
 
 ## Rizika

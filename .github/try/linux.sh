@@ -39,9 +39,11 @@ xdotool click --repeat 3 --delay 200 5; sleep 1; shot moved
 xdotool click 3; sleep 1; shot closed
 # The shortcut twice chooses the same area. Then everything ends as in a crash.
 xdotool key ctrl+shift+s; sleep 2; xdotool key ctrl+shift+s; sleep 1; shot again
-xdotool key r; sleep 6
-kill -9 $pid $(pgrep gst-launch); sleep 1
+xdotool key r; sleep 3
 crashed=$(ls -t ~/Videos/FastScreen/*.mp4 | head -1)
+early=$(stat -c %s "$crashed"); sleep 3
+kill -9 $pid $(pgrep gst-launch); sleep 1
+say "left by a crash: $early, $(stat -c %s "$crashed") bytes, $(grep -aoE 'ftyp|moov|moof|mvex|mdat' "$crashed" | sort | uniq -c | tr '\n' ' ')"
 "$exe" --background & pid=$!
 sleep 3
 say "after a crash: $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 "$crashed" 2>&1 | tr '\n' ' ')"

@@ -49,6 +49,8 @@ impl Encoder {
         )?;
         // The two tracks do not arrive at the same moment.
         const WAIT: &str = "queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0";
+        // Written at once, so that a crash loses only the last fragment.
+        const FILE: &str = "filesink buffer-mode=unbuffered";
         let mut pipeline = format!(
             "fdsrc fd=0 blocksize={} ! rawvideoparse format=bgrx width={w} height={h} framerate={fps}/1 ! videoconvert ! video/x-raw,format=I420 ! {h264} ! h264parse ! {WAIT} ! mp4mux name=mux fragment-duration=1000",
             w * h * 4
@@ -57,14 +59,14 @@ impl Encoder {
             let bits = bytes * 8;
             let aac = first("AAC", &["fdkaacenc", "avenc_aac", "voaacenc"].map(|name| (name, format!("bitrate={bits}"))))?;
             pipeline += &format!(
-                " ! filesink fdsrc fd=3 ! rawaudioparse format=pcm pcm-format=s16le sample-rate=48000 num-channels=2 ! audioconvert ! {aac} ! aacparse ! {WAIT} ! mux."
+                " ! {FILE} fdsrc fd=3 ! rawaudioparse format=pcm pcm-format=s16le sample-rate=48000 num-channels=2 ! audioconvert ! {aac} ! aacparse ! {WAIT} ! mux."
             );
             Ok(pipe()?)
         });
         let (extra, sound): (Option<OwnedFd>, _) = match sound.transpose()? {
             Some((read, write)) => (Some(read.into()), Some(write)),
             None => {
-                pipeline += " ! filesink";
+                pipeline += &format!(" ! {FILE}");
                 (None, None)
             }
         };

@@ -81,8 +81,8 @@ impl Encoder {
             let url = NSURL::fileURLWithPath(&NSString::from_str(path.to_str().ok_or("unreadable path")?));
             let kind = AVFileTypeMPEG4.ok_or("no MP4 in this macOS")?;
             let writer = AVAssetWriter::assetWriterWithURL_fileType_error(&url, kind).map_err(|e| e.localizedDescription().to_string())?;
-            // A crash loses only the last part.
-            writer.setMovieFragmentInterval(time(SECOND));
+            // Not in fragments, as on other systems: in trials the writer then
+            // sometimes failed in the middle of a recording.
             let quality = settings(&[(AVVideoAverageBitRateKey, number(config.bitrate)), (AVVideoMaxKeyFrameIntervalKey, number(config.fps * 4))])?;
             let codec = AVVideoCodecTypeH264.ok_or("no H.264 in this macOS")?;
             let look = settings(&[

@@ -6,7 +6,7 @@ Every version has its own section here. Its text becomes the description of the 
 
 - Copy text from a picture: select an area and press **T** or the new button, and its text is on the clipboard. Useful for error messages, videos and pictures. Windows reads it on your computer, nothing is sent anywhere. Windows only for now.
 - The same area again: press the shortcut twice (**PrtSc**, **PrtSc**) and the area you used last is selected. It is also in the menu near the clock, and it is remembered after a restart.
-- A video survives a crash. If the program or the computer crashes during a recording, FastScreen completes the video the next time it starts. Only the last moments are missing.
+- A video survives a crash. If the program or the computer crashes during a recording, FastScreen completes the video the next time it starts. Only the last moments are missing. Windows and Linux only.
 
 ## 1.5.2
 

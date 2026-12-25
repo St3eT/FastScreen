@@ -23,7 +23,7 @@
 - **Clicks and shortcuts in a video** (Windows): circles mark clicks, and shortcuts such as Ctrl+C are written at the bottom. Always off until you turn it on for one recording, and ordinary typing is never shown. For safety, neither are shortcuts with both Ctrl and Alt.
 - **Sound:** computer sound, a microphone, or both.
 - **Control while recording:** pause, stop or discard. The frame and the panel never appear in the video.
-- **Safe from crashes:** a video is stored while it is recorded. If the program or the computer crashes, the next start completes it, without the last moments.
+- **Safe from crashes** (Windows and Linux): a video is stored while it is recorded. If the program or the computer crashes, the next start completes it, without the last moments.
 - **Ready to paste:** a finished video is on the clipboard as a file.
 - **Out of the way:** one small program near the clock that can start when you sign in. It only goes online to look for a new version.
 - **Updates itself** (Windows): a new version is downloaded in the background and installed when you agree.
@@ -124,6 +124,7 @@ To run it from another place, such as a USB drive, without installing, start it 
 - On Windows 10 the system may draw a yellow border around the recorded monitor.
 - On Linux and Wayland the selection covers only the monitor with the mouse, and a desktop scaled above 100 % may give less sharp pictures.
 - On Linux the panel shown while recording can appear in the video when there is no room for it outside the selected area.
+- On a Mac, if the program or the computer crashes during recording, the unfinished video may not play.
 - Text is read in the first of your Windows languages that Windows can read. If accents are missing in the copied text, add that language in **Settings → Time & language → Language & region**.
 
 ## Building

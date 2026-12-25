@@ -82,7 +82,9 @@ impl Encoder {
             let kind = AVFileTypeMPEG4.ok_or("no MP4 in this macOS")?;
             let writer = AVAssetWriter::assetWriterWithURL_fileType_error(&url, kind).map_err(|e| e.localizedDescription().to_string())?;
             // A crash loses only the last part.
-            writer.setMovieFragmentInterval(time(SECOND));
+            if let Some((n, d)) = std::env::var("FRAGMENT").ok().and_then(|v| v.split_once('/').map(|(n, d)| (n.parse().unwrap(), d.parse().unwrap()))) {
+                writer.setMovieFragmentInterval(CMTime::new(n, d));
+            }
             let quality = settings(&[(AVVideoAverageBitRateKey, number(config.bitrate)), (AVVideoMaxKeyFrameIntervalKey, number(config.fps * 4))])?;
             let codec = AVVideoCodecTypeH264.ok_or("no H.264 in this macOS")?;
             let look = settings(&[
@@ -128,7 +130,7 @@ impl Encoder {
     }
 
     fn complaint(&self) -> String {
-        unsafe { self.writer.error() }.map_or_else(|| "the encoder stopped".into(), |e| e.localizedDescription().to_string())
+        unsafe { self.writer.error() }.map_or_else(|| "the encoder stopped".into(), |e| format!("{e:?} {:?}", e.userInfo()))
     }
 
     fn done(&self, ok: bool) -> Res<()> {

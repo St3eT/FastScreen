@@ -35,7 +35,7 @@ jobs:
           echo "::notice title=${TAG}mac::tests: $(grep -aE 'panicked at|test result' -A2 test.log | head -30 | tr '\n' '|')"
       - name: Pictures and video on Mac
         if: '!cancelled()'
-        timeout-minutes: 6
+        timeout-minutes: 12
         run: bash .github/try/mac-screen.sh
       - name: Try it on Mac
         if: '!cancelled()'

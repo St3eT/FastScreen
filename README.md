@@ -13,6 +13,8 @@
 - **Drawing:** arrows, lines, frames, ellipses, a pen, a highlighter, text and numbered steps in six colors and three sizes, or coarse squares that hide a part of the picture. Finished shapes can be moved.
 - **Watermark:** repeat your own text over the whole screenshot, for example the name of the person you send it to. If the picture gets around, you can tell whose copy it was. Off by default.
 - **Pin to the desktop:** keep a screenshot in a small window above the others, for example to copy something from it. Later screenshots and videos show it too, except videos on a Mac.
+- **Text from a picture** (Windows): press T to copy the text in the selected area, for example an error message that cannot be selected. Windows reads it on your computer, nothing is sent anywhere.
+- **The same area again:** press PrtSc twice to choose the area you used last.
 - **QR codes:** select one to copy its text or open its web address.
 - **Video of the same area:** MP4 at 30 or 60 frames per second, as a small file or in high quality.
 - **Video of one window** (Windows): click a window instead of dragging. The video follows it when it moves and does not show what covers it.
@@ -21,6 +23,7 @@
 - **Clicks and shortcuts in a video** (Windows): circles mark clicks, and shortcuts such as Ctrl+C are written at the bottom. Always off until you turn it on for one recording, and ordinary typing is never shown. For safety, neither are shortcuts with both Ctrl and Alt.
 - **Sound:** computer sound, a microphone, or both.
 - **Control while recording:** pause, stop or discard. The frame and the panel never appear in the video.
+- **Safe from crashes:** a video is stored while it is recorded. If the program or the computer crashes, the next start completes it, without the last moments.
 - **Ready to paste:** a finished video is on the clipboard as a file.
 - **Out of the way:** one small program near the clock that can start when you sign in. It only goes online to look for a new version.
 - **Updates itself** (Windows): a new version is downloaded in the background and installed when you agree.
@@ -73,8 +76,10 @@ After every new version macOS may ask for this permission again.
 | Key | Action |
 |---|---|
 | PrtSc | Select an area; stops a running recording |
+| PrtSc twice | Select the area used last |
 | Ctrl+S | Save the screenshot |
 | Ctrl+C or Enter | Copy the screenshot |
+| T | Copy the text in the area (Windows) |
 | P | Pin the screenshot to the desktop |
 | R | Record the area |
 | Space, ← and → | In the video editor: play, one picture back or forward |
@@ -119,7 +124,7 @@ To run it from another place, such as a USB drive, without installing, start it 
 - On Windows 10 the system may draw a yellow border around the recorded monitor.
 - On Linux and Wayland the selection covers only the monitor with the mouse, and a desktop scaled above 100 % may give less sharp pictures.
 - On Linux the panel shown while recording can appear in the video when there is no room for it outside the selected area.
-- If the program or the computer crashes during recording, the unfinished video may not play.
+- Text is read in the first of your Windows languages that Windows can read. If accents are missing in the copied text, add that language in **Settings → Time & language → Language & region**.
 
 ## Building
 

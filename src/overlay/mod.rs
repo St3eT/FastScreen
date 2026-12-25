@@ -5,6 +5,7 @@ pub mod drawing;
 mod model;
 mod watermark;
 
+use std::cell::Cell;
 use std::rc::Rc;
 
 use crate::app::{Msg, post};
@@ -12,7 +13,7 @@ use crate::code;
 use crate::controls::{Devices, options_height, options_panel};
 use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, toolbar_position, tools_position};
 use crate::i18n::{t, tf};
-use crate::platform;
+use crate::platform::{self, ocr};
 use crate::screenshot::Frozen;
 use crate::settings::{RecordOptions, Settings};
 use crate::state;
@@ -63,12 +64,16 @@ struct Overlay {
     show_options: bool,
     devices: Devices,
     codes: Codes,
+    again: Again,
 }
+
+/// An area on the screen to choose, set by the program.
+pub type Again = Rc<Cell<Option<Rect>>>;
 
 /// A mouse position over nothing.
 const AWAY: (f32, f32) = (-1e6, -1e6);
 
-pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo], settings: &Settings) -> platform::Result<Window> {
+pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo], settings: &Settings, again: Again) -> platform::Result<Window> {
     let (x, y) = picture.origin;
     let (w, h) = (picture.w, picture.h);
     let view = Overlay {
@@ -88,6 +93,7 @@ pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo
         show_options: false,
         devices: Devices::default(),
         codes: Codes::default(),
+        again,
     };
     Window::create(Kind::Overlay, "FastScreen", Rect { x, y, w, h }, 1.0, Box::new(view))
 }
@@ -199,6 +205,14 @@ impl Overlay {
         self.drawing.finish();
         self.end_watermark();
         self.drawing.shapes().iter().cloned().chain(self.mark(sel)).collect()
+    }
+
+    /// Chooses the area used last, unless something would be lost by it.
+    fn choose_again(&mut self) {
+        let Some(r) = self.again.take() else { return };
+        if self.drawing.is_empty() && !self.model.dragging() {
+            self.model.choose(Rect { x: r.x - self.picture.origin.0, y: r.y - self.picture.origin.1, ..r });
+        }
     }
 
     fn end_watermark(&mut self) {
@@ -404,10 +418,14 @@ impl Overlay {
     fn toolbar(&mut self, ui: &mut Ui, sel: Rect, monitor: Rect) {
         let allowed = self.recordable(sel);
         let (pad, h) = (ui.s(6.0), ui.s(32.0));
-        let labels = [t("bar_save"), t("bar_copy"), "", t("bar_record"), "", ""];
-        let widths = labels.map(|l| if l.is_empty() { h } else { ui.button_width(true, l) });
+        let labels = [t("bar_save"), t("bar_copy"), "", "", t("bar_record"), "", ""];
+        let mut widths = labels.map(|l| if l.is_empty() { h } else { ui.button_width(true, l) });
         let gap = ui.s(4.0);
-        let size = (widths.iter().sum::<f32>() + gap * 5.0 + pad * 2.0, h + pad * 2.0);
+        if !ocr::AVAILABLE {
+            // Takes no room, not even the gap.
+            widths[2] = -gap;
+        }
+        let size = (widths.iter().sum::<f32>() + gap * 6.0 + pad * 2.0, h + pad * 2.0);
         let (x, y) = toolbar_position(sel, (size.0 as i32, size.1 as i32), monitor);
         let bar = R::new(x as f32, y as f32, size.0, size.1);
         let (tools, colors) = Self::tools_places(ui, sel, bar, monitor);
@@ -434,25 +452,29 @@ impl Overlay {
         if ui.icon_button(slot(1), Some((Icon::Copy, p.text)), labels[1], ButtonKind::Flat) {
             self.copy(sel);
         }
-        let pin = slot(2);
+        let text = slot(2);
+        if ocr::AVAILABLE && ui.icon_button(text, Some((Icon::Text, p.text)), "", ButtonKind::Flat) {
+            post(Msg::ReadText(place));
+        }
+        let pin = slot(3);
         if ui.icon_button(pin, Some((Icon::Pin, p.text)), "", ButtonKind::Flat) {
             self.pin(sel);
         }
-        let record = slot(3);
+        let record = slot(4);
         let kind = if allowed.is_ok() { ButtonKind::Flat } else { ButtonKind::Disabled };
-        if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[3], kind)
+        if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[4], kind)
             && let Ok(m) = &allowed
         {
             post(Msg::Record(place, *m, self.chosen_window(sel)));
         }
-        if ui.icon_button(slot(4), Some((Icon::Settings, p.text)), "", ButtonKind::Flat) {
+        if ui.icon_button(slot(5), Some((Icon::Settings, p.text)), "", ButtonKind::Flat) {
             self.end_watermark();
             self.show_options = !self.show_options;
             if self.show_options {
                 self.devices = Devices::connected();
             }
         }
-        if ui.icon_button(slot(5), Some((Icon::Close, p.text)), "", ButtonKind::Flat) {
+        if ui.icon_button(slot(6), Some((Icon::Close, p.text)), "", ButtonKind::Flat) {
             post(Msg::Input(state::Input::Cancel));
         }
 
@@ -465,6 +487,7 @@ impl Overlay {
         };
         let hint = match &allowed {
             _ if pin.contains(ui.input.mouse) => Some(t("bar_pin")),
+            _ if text.contains(ui.input.mouse) => Some(t("bar_text")),
             Err(text) if record.contains(ui.input.mouse) => Some(text.as_str()),
             _ => None,
         };
@@ -592,6 +615,9 @@ impl Overlay {
         if ui.take_key(u32::from(b'P'), 0) {
             self.pin(sel);
         }
+        if ocr::AVAILABLE && ui.take_key(u32::from(b'T'), 0) {
+            post(Msg::ReadText(place));
+        }
         if ui.take_key(u32::from(b'R'), 0)
             && let Ok(m) = self.recordable(sel)
         {
@@ -687,6 +713,7 @@ fn panel(ui: &mut Ui, r: R) {
 
 impl View for Overlay {
     fn build(&mut self, ui: &mut Ui) {
+        self.choose_again();
         let monitor = self.model.selection().map_or(0, |s| self.monitor(s));
         ui.scale = self.scales[monitor];
         if let Some(c) = ui.canvas {
@@ -751,6 +778,7 @@ mod pictures {
             show_options: false,
             devices: Devices::default(),
             codes: Codes::default(),
+            again: Again::default(),
         };
         let frozen = Rc::get_mut(&mut view.picture).unwrap();
         for y in 0..h as usize {
@@ -805,6 +833,7 @@ mod pictures {
             show_options,
             devices: Devices::default(),
             codes: Codes::default(),
+            again: Again::default(),
         };
         window_picture(name, &mut view, (w as u32, h as u32), 1.0, ThemeChoice::Dark);
     }

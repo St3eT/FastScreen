@@ -25,6 +25,8 @@ pub enum Input {
 pub enum Action {
     None,
     OpenOverlay,
+    /// Choose the area used last.
+    SameArea,
     CloseOverlay,
     StartCountdown,
     StartRecording,
@@ -36,6 +38,7 @@ pub fn step(state: State, input: Input, countdown: u32) -> (State, Action) {
     use State as S;
     match (state, input) {
         (S::Idle, I::Hotkey | I::TrayClick | I::SecondInstance) => (S::Selecting, Action::OpenOverlay),
+        (S::Selecting, I::Hotkey) => (S::Selecting, Action::SameArea),
         (S::Selecting, I::Cancel) => (S::Idle, Action::CloseOverlay),
         (S::Selecting, I::RecordClicked) if countdown > 0 => (S::Countdown, Action::StartCountdown),
         (S::Selecting, I::RecordClicked) | (S::Countdown, I::CountdownDone) => (S::Recording, Action::StartRecording),
@@ -54,8 +57,15 @@ mod tests {
     fn hotkey_icon_and_second_start_open_the_selection() {
         for i in [Hotkey, TrayClick, SecondInstance] {
             assert_eq!(step(Idle, i, 0), (Selecting, OpenOverlay));
+        }
+        for i in [TrayClick, SecondInstance] {
             assert_eq!(step(Selecting, i, 0), (Selecting, None));
         }
+    }
+
+    #[test]
+    fn hotkey_pressed_twice_chooses_the_same_area() {
+        assert_eq!(step(Selecting, Hotkey, 0), (Selecting, SameArea));
     }
 
     #[test]

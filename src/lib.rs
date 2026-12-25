@@ -12,6 +12,7 @@ pub mod hotkey;
 pub mod i18n;
 pub mod log;
 pub mod mixer;
+pub mod mp4;
 pub mod naming;
 pub mod overlay;
 pub mod pin;

@@ -16,6 +16,14 @@ mod macos;
 #[cfg(target_os = "macos")]
 pub use self::macos::*;
 
+/// Why the text in a picture could not be read.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum TextError {
+    /// The system has no language it could read.
+    NoLanguage,
+    Other(String),
+}
+
 /// What the system tells the program. Delivered on the main thread.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Event {

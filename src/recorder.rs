@@ -1,6 +1,7 @@
 //! Records a screen region with sound into an MP4 file.
 
 use std::error::Error;
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
 use std::sync::mpsc::{Sender, channel};
@@ -9,7 +10,9 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::geometry::{Rect, video_size};
+use crate::log::log;
 use crate::mixer::{Mixer, RATE};
+use crate::mp4;
 use crate::platform::system::now;
 use crate::platform::presses::Watcher;
 use crate::platform::{audio, encoder, video};
@@ -223,11 +226,27 @@ fn conclude(session: &Session, path: &Path, result: Res<()>, finalized: Res<()>)
         let _ = std::fs::remove_file(path);
         return;
     }
-    let saved = finalized.is_ok().then(|| path.to_owned());
+    // Without the common index the video still plays, only not everywhere.
+    let completed = complete(path).inspect_err(|e| log(&format!("index of the video: {e}")));
+    let saved = (finalized.is_ok() || completed.is_ok()).then(|| path.to_owned());
     session.emit(match (result, finalized) {
         (Ok(()), Ok(())) => RecorderEvent::Finished(path.to_owned()),
         (Err(e), _) | (Ok(()), Err(e)) => RecorderEvent::Failed { saved, reason: e.to_string() },
     });
+}
+
+/// See [`mp4::finish`]. The encoder can hold the file for a moment longer.
+pub fn complete(path: &Path) -> std::io::Result<()> {
+    let mut left = 20;
+    loop {
+        match mp4::finish(path) {
+            Err(e) if left > 0 && !matches!(e.kind(), ErrorKind::InvalidData | ErrorKind::NotFound | ErrorKind::StorageFull) => {
+                left -= 1;
+                thread::sleep(Duration::from_millis(50));
+            }
+            result => return result,
+        }
+    }
 }
 
 fn prepare(request: &RecordRequest) -> Res<(video::Source, encoder::Encoder)> {

@@ -303,3 +303,20 @@ fn clicks_and_shortcuts_are_painted_only_when_asked_for() {
         let _ = DestroyWindow(white);
     }
 }
+
+/// What is on the disk during a recording is what a crash would leave.
+#[test]
+#[ignore = "records the screen"]
+fn interrupted_recording_is_kept() {
+    let (r, path, rx) = start("interrupted", 0, (100, 100, 640, 480), RecordOptions::default());
+    sleep(Duration::from_secs(7));
+    let left = path.with_file_name("fastscreen-test-left.mp4");
+    std::fs::copy(&path, &left).unwrap();
+    r.stop();
+    finished(&rx);
+    fastscreen::mp4::finish(&left).unwrap();
+    let (left, whole) = (read(&left), read(&path));
+    assert!(left.has_audio && left.seconds > 5.5, "{} s left", left.seconds);
+    assert!(left.frames as f64 > left.seconds * 28.0, "{} frames", left.frames);
+    about(whole.seconds, 7.0);
+}

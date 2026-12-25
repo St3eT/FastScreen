@@ -38,6 +38,13 @@ keys 'keystroke "p"'; sleep 2
 moved=$(limit 20 /tmp/pin); shot pinned
 closed=$(limit 20 /tmp/pin close); shot closed
 say "pin: $moved $closed"
+limit 10 "$exe"; sleep 3; limit 60 /tmp/drag; sleep 1
+keys 'keystroke "r"'; sleep 7
+kill -9 $pid; sleep 1
+crashed=$(ls -t ~/Movies/FastScreen/*.mp4 | head -1)
+"$exe" --background & pid=$!
+sleep 4
+say "after a crash: $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 "$crashed" 2>&1 | tr '\n' ' ')"
 say "alive: $(kill -0 $pid && echo yes || echo no)"
 say "files: $(find ~/Pictures/FastScreen ~/Movies/FastScreen -type f -size +1k 2>&1 | tr '\n' ' ')"
 stack $pid

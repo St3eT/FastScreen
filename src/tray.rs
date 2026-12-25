@@ -11,6 +11,7 @@ pub use crate::platform::tray::{apply_menu_theme, notify, popup, remove, show};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Command {
     Select,
+    SelectAgain,
     OpenImages,
     OpenVideos,
     EditVideo,
@@ -46,6 +47,7 @@ pub fn menu(settings: &Settings, autostart: bool, update: Option<&str>) -> Vec<E
     let themes = [(ThemeChoice::System, t("by_windows")), (ThemeChoice::Light, t("theme_light")), (ThemeChoice::Dark, t("theme_dark"))];
     let mut menu = vec![
         item(format!("{}\t{}", t("menu_select"), label_of(settings.hotkey)), Command::Select),
+        item(format!("{}\t2× {}", t("menu_again"), label_of(settings.hotkey)), Command::SelectAgain),
         Entry::Line,
         item(t("menu_images"), Command::OpenImages),
         item(t("menu_videos"), Command::OpenVideos),
@@ -57,7 +59,7 @@ pub fn menu(settings: &Settings, autostart: bool, update: Option<&str>) -> Vec<E
         Entry::Line,
     ];
     if clip::AVAILABLE {
-        menu.insert(4, item(t("menu_edit"), Command::EditVideo));
+        menu.insert(5, item(t("menu_edit"), Command::EditVideo));
     }
     if let Some(version) = update {
         menu.push(item(tf("menu_update", &[("version", version)]), Command::Update));

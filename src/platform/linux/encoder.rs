@@ -50,7 +50,7 @@ impl Encoder {
         // The two tracks do not arrive at the same moment.
         const WAIT: &str = "queue max-size-time=3000000000 max-size-buffers=0 max-size-bytes=0";
         let mut pipeline = format!(
-            "fdsrc fd=0 blocksize={} ! rawvideoparse format=bgrx width={w} height={h} framerate={fps}/1 ! videoconvert ! video/x-raw,format=I420 ! {h264} ! h264parse ! {WAIT} ! mp4mux name=mux",
+            "fdsrc fd=0 blocksize={} ! rawvideoparse format=bgrx width={w} height={h} framerate={fps}/1 ! videoconvert ! video/x-raw,format=I420 ! {h264} ! h264parse ! {WAIT} ! mp4mux name=mux fragment-duration=1000",
             w * h * 4
         );
         let sound = config.audio_bytes.map(|bytes| -> Res<_> {

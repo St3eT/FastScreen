@@ -11,7 +11,7 @@ stack() { gdb -p $pid -batch -ex "thread apply all bt 12" 2>/dev/null | grep -E 
 # When something hangs, this tells what and ends it.
 trap 'echo "$BASH_COMMAND" > /tmp/at' DEBUG
 main=$$
-( trap - DEBUG; sleep 150; pid=$(pgrep -o FastScreen); say "too long at: $(cat /tmp/at)"
+( trap - DEBUG; sleep 170; pid=$(pgrep -o FastScreen); say "too long at: $(cat /tmp/at)"
   say "running: $(ps -eo pid,etimes,stat,args | grep -v '\]$' | tail -25 | cut -c1-120 | tr '\n' '|')"; say "stack: $(stack)"
   say "log: $(tail -20 $XDG_STATE_HOME/fastscreen/fastscreen.log | tr '\n' '|')"
   kill -9 $main; pkill -9 "FastScreen|xdotool|import|xclip|ffmpeg|feh|openbox" ) & guard=$!
@@ -37,6 +37,14 @@ select_code; xdotool key p; sleep 2; shot pinned
 xdotool mousemove 350 400 mousedown 1 mousemove 450 400 mousemove 750 500 mouseup 1; sleep 1
 xdotool click --repeat 3 --delay 200 5; sleep 1; shot moved
 xdotool click 3; sleep 1; shot closed
+# The shortcut twice chooses the same area. Then everything ends as in a crash.
+xdotool key ctrl+shift+s; sleep 2; xdotool key ctrl+shift+s; sleep 1; shot again
+xdotool key r; sleep 6
+kill -9 $pid $(pgrep gst-launch); sleep 1
+crashed=$(ls -t ~/Videos/FastScreen/*.mp4 | head -1)
+"$exe" --background & pid=$!
+sleep 3
+say "after a crash: $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 "$crashed" 2>&1 | tr '\n' ' ')"
 say "alive: $(kill -0 $pid && echo yes || echo no)"
 say "files: $(find ~/Pictures/FastScreen ~/Videos/FastScreen -type f -size +1k 2>&1 | tr '\n' ' ')"
 say "video: $(ffprobe -v error -show_entries stream=codec_name,width,height,duration -of csv=p=0 ~/Videos/FastScreen/*.mp4 2>&1 | tr '\n' ' ')"

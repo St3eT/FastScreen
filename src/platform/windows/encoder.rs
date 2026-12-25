@@ -88,7 +88,9 @@ impl Encoder {
             let manager = manager.ok_or("no device manager")?;
             manager.ResetDevice(device, token)?;
 
-            let options = attributes(2)?;
+            let options = attributes(3)?;
+            // In fragments, so that a crash loses only the last one.
+            options.SetGUID(&MF_TRANSCODE_CONTAINERTYPE, &MFTranscodeContainerType_FMPEG4)?;
             options.SetUINT32(&MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, hardware.into())?;
             if hardware {
                 options.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, &manager)?;

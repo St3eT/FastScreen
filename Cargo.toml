@@ -1,6 +1,6 @@
 [package]
 name = "fastscreen"
-version = "1.5.2"
+version = "1.6.0"
 license = "MIT"
 edition = "2024"
 description = "Region screenshots and screen recording"
@@ -73,6 +73,10 @@ windows-numerics = "0.3"
 version = "0.62.2"
 features = [
     "Data_Json",
+    "Globalization",
+    "Graphics_Imaging",
+    "Media_Ocr",
+    "Storage_Streams",
     "Win32_Devices_Display",
     "Win32_Foundation",
     "Win32_Globalization",

@@ -6,6 +6,8 @@ use std::path::{Path, PathBuf};
 
 use toml::{Table, Value};
 
+use crate::geometry::Rect;
+
 /// A setting stored as one of a few words.
 macro_rules! word_enum {
     ($name:ident { $first:ident = $fw:literal $(, $rest:ident = $rw:literal)* }) => {
@@ -83,6 +85,8 @@ pub struct Settings {
     /// Text repeated over every picture.
     pub watermark: bool,
     pub watermark_text: String,
+    /// The area used last, in screen pixels.
+    pub last_area: Option<Rect>,
     /// Look for new versions on GitHub and download them.
     pub updates: bool,
     /// When GitHub was last asked with success, see [`crate::update::stamp`].
@@ -105,6 +109,7 @@ impl Default for Settings {
             draw_size: 0,
             watermark: false,
             watermark_text: String::new(),
+            last_area: None,
             updates: true,
             update_checked: None,
             first_run_done: false,
@@ -143,6 +148,14 @@ fn flag(t: &Table, key: &str, default: bool) -> bool {
     t.get(key).and_then(Value::as_bool).unwrap_or(default)
 }
 
+fn area(t: &Table) -> Option<Rect> {
+    let numbers = t.get("last_area")?.as_array()?.iter().map(|v| i32::try_from(v.as_integer()?).ok());
+    let [x, y, w, h] = numbers.collect::<Option<Vec<_>>>()?.try_into().ok()?;
+    // Far outside of any desktop, so that nothing can overflow later.
+    let sane = [x, y].iter().all(|v| v.abs() < 1 << 20) && [w, h].iter().all(|v| (1..1 << 20).contains(v));
+    sane.then_some(Rect { x, y, w, h })
+}
+
 pub fn load(path: &Path) -> Settings {
     let Ok(bytes) = fs::read(path) else { return Settings::default() };
     let Some(t) = String::from_utf8(bytes).ok().and_then(|s| s.parse::<Table>().ok()) else {
@@ -179,6 +192,7 @@ pub fn load(path: &Path) -> Settings {
         draw_size: int(&t, "draw_size").filter(|c| (0..3).contains(c)).unwrap_or(0) as usize,
         watermark: flag(&t, "watermark", false),
         watermark_text: text(&t, "watermark_text").unwrap_or_default(),
+        last_area: area(&t),
         updates: flag(&t, "updates", d.updates),
         update_checked: text(&t, "update_checked"),
         first_run_done: flag(&t, "first_run_done", false),
@@ -210,6 +224,9 @@ pub fn save(path: &Path, s: &Settings) -> io::Result<()> {
     put("draw_size", (s.draw_size as i64).into());
     put("watermark", s.watermark.into());
     put("watermark_text", s.watermark_text.clone().into());
+    if let Some(r) = s.last_area {
+        put("last_area", [r.x, r.y, r.w, r.h].map(|n| Value::from(i64::from(n))).to_vec().into());
+    }
     put("updates", s.updates.into());
     if let Some(c) = &s.update_checked {
         put("update_checked", c.clone().into());
@@ -284,6 +301,15 @@ mod tests {
     }
 
     #[test]
+    fn nonsense_area_is_ignored() {
+        for (i, text) in ["7", "[1, 2, 3]", "[1, 2, 3, 0]", "[1, 2, 3, \"4\"]", "[2147483647, 0, 9, 9]", "[0, 0, 99999999999, 5]"].into_iter().enumerate() {
+            let t = Temp::new(&format!("area{i}"), Some(&format!("jpeg_quality = 60\nlast_area = {text}\n")));
+            let s = load(&t.file());
+            assert_eq!((s.last_area, s.jpeg_quality), (None, 60), "{text}");
+        }
+    }
+
+    #[test]
     fn only_what_changed_in_the_window_is_applied() {
         let before = Settings::default();
         // Meanwhile changed elsewhere.
@@ -336,6 +362,7 @@ mod tests {
             draw_size: 2,
             watermark: true,
             watermark_text: "Pro: Žofie \"Ž\"".into(),
+            last_area: Some(Rect { x: -1920, y: 5, w: 640, h: 480 }),
             updates: false,
             update_checked: Some("2026-12-23 15:04".into()),
             first_run_done: true,

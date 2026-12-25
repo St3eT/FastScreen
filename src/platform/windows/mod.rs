@@ -14,6 +14,7 @@ mod hdr;
 pub mod hotkey;
 pub mod install;
 pub mod net;
+pub mod ocr;
 pub mod presses;
 pub mod shell;
 #[cfg(feature = "software")]

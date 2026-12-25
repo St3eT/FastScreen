@@ -62,7 +62,7 @@ jobs:
         run: xvfb-run -a -s "-screen 0 1280x800x24" dbus-run-session bash .github/try/linux.sh
       - name: Pictures from Linux
         if: runner.os == 'Linux' && !cancelled()
-        run: bash .github/try/show.sh pictures/try-{code,pinned,moved,closed}.png ~/Pictures/FastScreen/*.png ~/Videos/FastScreen/*.mp4
+        run: bash .github/try/show.sh pictures/try-{code,pinned,moved,closed,again}.png ~/Pictures/FastScreen/*.png ~/Videos/FastScreen/*.mp4
       - name: Package
         if: runner.os != 'Windows' && !cancelled()
         run: bash .github/package.sh

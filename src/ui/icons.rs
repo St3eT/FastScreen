@@ -19,6 +19,7 @@ pub enum Icon {
     Record,
     Watermark,
     Pin,
+    Text,
 }
 
 type Point = (f32, f32);
@@ -100,6 +101,14 @@ pub fn draw(c: &Canvas, icon: Icon, r: R, size: f32, rgb: u32) {
             line(&[(5.5, 1.5), (10.5, 1.5)]);
             line(&[(6.5, 1.5), (6.5, 6.5), (3.5, 9.5), (12.5, 9.5), (9.5, 6.5), (9.5, 1.5)]);
             line(&[(8.0, 9.5), (8.0, 15.0)]);
+        }
+        Icon::Text => {
+            for (x, y) in [(1.5, 1.5), (14.5, 1.5), (14.5, 14.5), (1.5, 14.5)] {
+                let inside = |v: f32| if v < 8.0 { v + 3.0 } else { v - 3.0 };
+                line(&[(inside(x), y), (x, y), (x, inside(y))]);
+            }
+            thick(&[(4.5, 5.0), (11.5, 5.0)], false, 1.4);
+            thick(&[(8.0, 5.0), (8.0, 12.0)], false, 1.4);
         }
         Icon::Watermark => {
             outline(&[(1.5, 1.5), (14.5, 1.5), (14.5, 14.5), (1.5, 14.5)]);

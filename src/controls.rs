@@ -135,8 +135,10 @@ fn frame(region: Rect, monitor: MonitorInfo) -> Result<Frame> {
 
 /// Frame and panel shown while recording. They disappear when dropped.
 pub struct Controls {
-    _frame: Option<Frame>,
+    frame: Option<Frame>,
     panel: Window,
+    region: Rect,
+    monitor: MonitorInfo,
 }
 
 struct Panel {
@@ -157,6 +159,7 @@ fn panel_widths(scale: f32) -> [f32; 4] {
 }
 
 impl Controls {
+    /// Shown before the recording starts, so that a click is answered at once.
     /// A recorded window has a border from the system instead of the frame.
     pub fn show(region: Rect, monitor: MonitorInfo, watch: Watch, framed: bool) -> Result<Controls> {
         let s = |v: f32| (v * monitor.scale).round();
@@ -166,7 +169,20 @@ impl Controls {
         let place = Rect { x, y, w: w as i32, h: h as i32 };
         let panel = Window::create(Kind::Floating, "FastScreen", place, monitor.scale, Box::new(Panel { watch }))?;
         panel.set_timer(200);
-        Ok(Controls { _frame: framed.then(|| frame(region, monitor).ok()).flatten(), panel })
+        let mut c = Controls { frame: None, panel, region, monitor };
+        if framed {
+            c.add_frame();
+        }
+        Ok(c)
+    }
+
+    pub fn add_frame(&mut self) {
+        self.frame = frame(self.region, self.monitor).ok();
+    }
+
+    /// The recording has started.
+    pub fn started(&self) {
+        self.panel.invalidate();
     }
 }
 
@@ -179,7 +195,7 @@ impl Drop for Controls {
 impl View for Panel {
     fn build(&mut self, ui: &mut Ui) {
         let p = ui.palette;
-        let paused = self.watch.is_paused();
+        let (started, paused) = (self.watch.has_started(), self.watch.is_paused());
         let widths = panel_widths(ui.scale);
         let (pad, gap) = (ui.s(6.0), ui.s(4.0));
         let row = R::new(pad, pad, 0.0, ui.area.h - 2.0 * pad);
@@ -187,7 +203,7 @@ impl View for Panel {
             c.fill(ui.area, p.background, 1.0);
             let dot = ui.s(10.0);
             let y = ((ui.area.h - dot) / 2.0).round();
-            c.fill_round(R::new(row.x + ui.s(8.0), y, dot, dot), dot / 2.0, if paused { p.muted } else { p.danger });
+            c.fill_round(R::new(row.x + ui.s(8.0), y, dot, dot), dot / 2.0, if paused || !started { p.muted } else { p.danger });
             let time = R { x: row.x + ui.s(26.0), w: widths[0] - ui.s(26.0), ..row };
             c.text(time, &format_time(self.watch.elapsed()), Font::Bold, ui.s(14.0), Align::Left, p.text);
         }
@@ -195,8 +211,12 @@ impl View for Panel {
         for (i, (icon, label)) in panel_buttons(paused).into_iter().enumerate() {
             let r = R { x, w: widths[i + 1], ..row };
             x += r.w + gap;
-            let tint = if i == 1 { p.danger } else { p.text };
-            if ui.icon_button(r, Some((icon, tint)), label, ButtonKind::Flat) {
+            let (tint, kind) = match (started, i) {
+                (false, _) => (p.muted, ButtonKind::Disabled),
+                (true, 1) => (p.danger, ButtonKind::Flat),
+                (true, _) => (p.text, ButtonKind::Flat),
+            };
+            if ui.icon_button(r, Some((icon, tint)), label, kind) {
                 match i {
                     0 => self.watch.toggle_pause(),
                     1 => post(Msg::Input(state::Input::StopClicked)),

@@ -45,6 +45,8 @@ pub enum Msg {
     Pin(Rect, Vec<Shape>),
     SavePinned(Arc<Image>),
     CopyPinned(Arc<Image>),
+    /// The selection now shows this.
+    Picture(Arc<Frozen>),
     /// The selection was searched for a QR code.
     CodeRead,
     CopyText(String),
@@ -130,7 +132,7 @@ fn drain() {
 struct App {
     settings: Settings,
     state: State,
-    picture: Option<Rc<Frozen>>,
+    picture: Option<Arc<Frozen>>,
     overlay: Option<Window>,
     /// Tells the selection to choose this area.
     again: overlay::Again,
@@ -142,6 +144,10 @@ struct App {
     /// Recorded instead of the area.
     target_window: Option<isize>,
     recorder: Option<Recorder>,
+    /// Makes a recording start sooner. Kept from the selection until then.
+    warm: Option<platform::encoder::Warm>,
+    /// When the recording was asked for.
+    asked: i64,
     controls: Option<controls::Controls>,
     camera: Option<Bubble>,
     settings_window: Option<(Window, Rc<RefCell<Draft>>)>,
@@ -193,6 +199,8 @@ pub fn run(background: bool, news: Option<News>) -> platform::Result<()> {
         target: None,
         target_window: None,
         recorder: None,
+        warm: None,
+        asked: 0,
         controls: None,
         camera: None,
         settings_window: None,
@@ -352,6 +360,11 @@ impl App {
                 self.settings.record = o;
                 self.store();
             }
+            Msg::Picture(p) => {
+                if self.picture.is_some() {
+                    self.picture = Some(p);
+                }
+            }
             Msg::Recorder(e) => self.recorder_event(e),
             Msg::Exported(format, result) => self.exported(format, result),
             Msg::CameraReady => {
@@ -452,6 +465,7 @@ impl App {
             }
         }
         if self.state == State::Idle {
+            self.warm = None;
             self.close_countdown();
             self.controls = None;
             self.camera = None;
@@ -490,13 +504,14 @@ impl App {
         self.again.set(None);
         let windows = system::windows();
         let opened = system::grab().and_then(|p| {
-            let p = Rc::new(p);
+            let p = Arc::new(p);
             self.picture = Some(p.clone());
             overlay::open(p, &system::monitors(), &windows, &self.settings, self.again.clone())
         });
         match opened {
             Ok(w) => {
                 self.overlay = Some(w);
+                self.warm = Some(platform::encoder::warm());
                 log(&format!("selection shown in {} ms", (system::now() - began) / 10_000));
             }
             Err(e) => {
@@ -640,6 +655,7 @@ impl App {
     }
 
     fn start_recording(&mut self) {
+        self.asked = system::now();
         let Some((region, monitor)) = self.target else { return };
         let path = free_path(&self.video_dir(), system::local_time(), "mp4");
         let request = RecordRequest { region, monitor: monitor.handle, window: self.target_window, options: self.settings.record.clone(), hotkey: Some(self.settings.hotkey), path: path.clone() };
@@ -647,9 +663,9 @@ impl App {
         if let Err(e) = kept {
             log(&format!("note about the recording: {e}"));
         }
-        match Recorder::start(request, |e| post(Msg::Recorder(e))) {
+        match Recorder::begin(request, |e| post(Msg::Recorder(e))) {
             Ok(r) => {
-                match controls::Controls::show(region, monitor, r.watch(), !r.follows_window()) {
+                match controls::Controls::show(region, monitor, r.watch(), self.target_window.is_none()) {
                     Ok(c) => self.controls = Some(c),
                     Err(e) => log(&format!("control panel: {e}")),
                 }
@@ -667,6 +683,17 @@ impl App {
 
     fn recorder_event(&mut self, e: RecorderEvent) {
         match e {
+            RecorderEvent::Started(follows_window) => {
+                log(&format!("recording started in {} ms", (system::now() - self.asked) / 10_000));
+                self.warm = None;
+                if let Some(c) = &mut self.controls {
+                    c.started();
+                    if self.target_window.is_some() && !follows_window {
+                        c.add_frame();
+                    }
+                }
+            }
+            RecorderEvent::Cancelled => self.input(Input::RecorderDone),
             RecorderEvent::AudioLost(source) => {
                 log(&format!("sound source lost: {source:?}"));
                 let title = if source == AudioSource::System { t("sound_lost") } else { t("mic_lost") };

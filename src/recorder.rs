@@ -4,7 +4,7 @@ use std::error::Error;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
@@ -49,6 +49,11 @@ pub enum AudioSource {
 
 #[derive(Debug)]
 pub enum RecorderEvent {
+    /// The first picture is in. Says whether a window is followed; `false` also when the
+    /// chosen window could not be captured and its place is recorded.
+    Started(bool),
+    /// Stopped before it started, so there is no file.
+    Cancelled,
     AudioLost(AudioSource),
     Finished(PathBuf),
     /// Ended by itself; `saved` is the playable part, if any.
@@ -72,6 +77,7 @@ pub struct VideoConfig {
 pub struct Session {
     pub timeline: Mutex<Timeline>,
     command: AtomicU8,
+    started: AtomicBool,
     /// Sound threads outlive the stop command until the last packets are in.
     listening: AtomicBool,
     on_event: Mutex<Box<dyn Fn(RecorderEvent) + Send>>,
@@ -95,12 +101,15 @@ pub struct Recorder {
     session: Arc<Session>,
     thread: Option<JoinHandle<()>>,
     path: PathBuf,
-    follows_window: bool,
 }
 
 pub struct Watch(Arc<Session>);
 
 impl Watch {
+    pub fn has_started(&self) -> bool {
+        self.0.started.load(Ordering::SeqCst)
+    }
+
     pub fn is_paused(&self) -> bool {
         self.0.timeline.lock().unwrap().is_paused()
     }
@@ -123,25 +132,38 @@ impl Watch {
 }
 
 impl Recorder {
-    /// Returns once the first frame is captured and the file is open.
+    /// Returns at once. [`RecorderEvent::Started`] follows, or `Failed`.
+    pub fn begin(request: RecordRequest, on_event: impl Fn(RecorderEvent) + Send + 'static) -> Result<Recorder, RecordError> {
+        Self::spawn(request, on_event, |session, result| {
+            session.emit(match result {
+                Ok(window) => RecorderEvent::Started(window),
+                Err(e) => RecorderEvent::Failed { saved: None, reason: e.to_string() },
+            });
+        })
+    }
+
+    /// Like [`Recorder::begin`], but returns once it has started.
     pub fn start(request: RecordRequest, on_event: impl Fn(RecorderEvent) + Send + 'static) -> Result<Recorder, RecordError> {
+        let (ready, started) = channel();
+        let recorder = Self::spawn(request, on_event, move |_, result| {
+            let _ = ready.send(result);
+        })?;
+        started.recv().map_err(|_| "the recorder thread ended")??;
+        Ok(recorder)
+    }
+
+    fn spawn(request: RecordRequest, on_event: impl Fn(RecorderEvent) + Send + 'static, ready: impl FnOnce(&Session, Res<bool>) + Send + 'static) -> Res<Recorder> {
         let session = Arc::new(Session {
             timeline: Mutex::new(Timeline::new(i64::MAX)),
             command: AtomicU8::new(RUN),
+            started: AtomicBool::new(false),
             listening: AtomicBool::new(true),
             on_event: Mutex::new(Box::new(on_event)),
         });
-        let (ready, started) = channel();
         let s = session.clone();
         let path = request.path.clone();
         let thread = thread::Builder::new().name("recorder".into()).spawn(move || run(&s, request, ready))?;
-        let follows_window = started.recv().map_err(|_| "the recorder thread ended")??;
-        Ok(Recorder { session, thread: Some(thread), path, follows_window })
-    }
-
-    /// `false` also when the chosen window could not be captured and its place is recorded.
-    pub fn follows_window(&self) -> bool {
-        self.follows_window
+        Ok(Recorder { session, thread: Some(thread), path })
     }
 
     /// The file being written.
@@ -201,17 +223,25 @@ impl Recorder {
     }
 }
 
-fn run(session: &Arc<Session>, request: RecordRequest, ready: Sender<Res<bool>>) {
+fn run(session: &Arc<Session>, request: RecordRequest, ready: impl FnOnce(&Session, Res<bool>)) {
     encoder::load();
     let path = request.path.clone();
     match prepare(&request) {
         Err(e) => {
             let _ = std::fs::remove_file(&path);
-            let _ = ready.send(Err(e));
+            ready(session, Err(e));
+        }
+        Ok(unused) if !session.running() => {
+            drop(unused);
+            let _ = std::fs::remove_file(&path);
+            if session.command.load(Ordering::SeqCst) == STOP {
+                session.emit(RecorderEvent::Cancelled);
+            }
         }
         Ok((source, encoder)) => {
             *session.timeline.lock().unwrap() = Timeline::new(now());
-            let _ = ready.send(Ok(source.is_window()));
+            session.started.store(true, Ordering::SeqCst);
+            ready(session, Ok(source.is_window()));
             let result = record(session, &request, &source, &encoder);
             session.listening.store(false, Ordering::SeqCst);
             let finalized = encoder.finish();

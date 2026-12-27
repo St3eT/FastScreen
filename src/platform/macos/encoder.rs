@@ -24,6 +24,13 @@ use crate::timeline::SECOND;
 
 pub fn load() {}
 
+/// Nothing to prepare here.
+pub struct Warm;
+
+pub fn warm() -> Warm {
+    Warm
+}
+
 pub struct Encoder {
     writer: Retained<AVAssetWriter>,
     video: Retained<AVAssetWriterInput>,

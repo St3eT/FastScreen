@@ -17,7 +17,7 @@ use crate::log::log;
 use crate::platform::Event;
 use crate::screenshot::{Frozen, Image, decode};
 
-pub use super::unix::common::{local_time, now, trim_memory, wait_for_process, windows};
+pub use super::unix::common::{local_time, now, trim_memory, wait_for_process, window_picture, windows};
 
 struct Screen {
     x: RustConnection,

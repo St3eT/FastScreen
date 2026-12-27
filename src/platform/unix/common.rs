@@ -40,6 +40,11 @@ pub fn wait_for_process(id: u32, milliseconds: u32) {
     }
 }
 
+/// Not here yet, like [`windows`].
+pub fn window_picture(_window: isize, _place: crate::geometry::Rect) -> Option<crate::screenshot::Image> {
+    None
+}
+
 /// Windows of other programs that can be recorded, the top one first. Not here yet.
 pub fn windows() -> Vec<crate::geometry::WindowInfo> {
     Vec::new()

@@ -86,7 +86,7 @@ fn finished(rx: &Receiver<RecorderEvent>) -> PathBuf {
         match rx.recv_timeout(Duration::from_secs(10)).expect("recorder finishes") {
             RecorderEvent::Finished(p) => return p,
             RecorderEvent::Failed { reason, .. } => panic!("{reason}"),
-            RecorderEvent::AudioLost(_) => {}
+            _ => {}
         }
     }
 }
@@ -295,6 +295,8 @@ fn clicks_and_shortcuts_are_painted_only_when_asked_for() {
         let _ = UpdateWindow(white);
         sleep(Duration::from_millis(300));
         let _ = SetForegroundWindow(white);
+        // Windows refuses while somebody works in another program.
+        assert_eq!(GetForegroundWindow(), white, "the keyboard is in use elsewhere, try again later");
         // The label is dark and in the middle of the bottom.
         let dark = |c: &Clip| (200..290).any(|y| c.last[(y * 400 + 200) * 4] < 60);
         assert!(dark(&record(true, None)), "area");
@@ -319,4 +321,31 @@ fn interrupted_recording_is_kept() {
     assert!(left.has_audio && left.seconds > 5.5, "{} s left", left.seconds);
     assert!(left.frames as f64 > left.seconds * 28.0, "{} frames", left.frames);
     about(whole.seconds, 7.0);
+}
+
+/// The panel is shown before the first picture is in.
+#[test]
+#[ignore = "records the screen"]
+fn stopped_before_it_starts_leaves_no_file() {
+    system::set_dpi_awareness();
+    let m = system::monitors()[0];
+    let path = std::env::temp_dir().join("fastscreen-test-early.mp4");
+    let region = Rect { x: m.rect.x, y: m.rect.y, w: 320, h: 240 };
+    for stop in [true, false] {
+        let (tx, rx) = channel();
+        let request = RecordRequest { region, monitor: m.handle, window: None, options: silent(), hotkey: None, path: path.clone() };
+        let r = Recorder::begin(request, move |e| {
+            let _ = tx.send(e);
+        })
+        .unwrap();
+        if stop {
+            r.stop();
+            assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(RecorderEvent::Cancelled)));
+            assert!(!path.exists());
+        } else {
+            assert!(matches!(rx.recv_timeout(Duration::from_secs(5)), Ok(RecorderEvent::Started(false))));
+            assert!(r.watch().has_started());
+            r.discard();
+        }
+    }
 }

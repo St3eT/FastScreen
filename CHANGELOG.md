@@ -2,6 +2,11 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.6.1
+
+- A recording answers at once: the frame and the panel appear right after you start it, gray until the first picture is in. On Windows it also starts sooner, because the video encoder is prepared while you select.
+- A screenshot of a window you click no longer contains other windows that lie over it. Windows only.
+
 ## 1.6.0
 
 - Copy text from a picture: select an area and press **T** or the new button, and its text is on the clipboard. Useful for error messages, videos and pictures. Windows reads it on your computer, nothing is sent anywhere. Windows only for now.

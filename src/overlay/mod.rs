@@ -7,13 +7,14 @@ mod watermark;
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use crate::app::{Msg, post};
 use crate::code;
 use crate::controls::{Devices, options_height, options_panel};
-use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, toolbar_position, tools_position};
+use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, is_covered, toolbar_position, tools_position};
 use crate::i18n::{t, tf};
-use crate::platform::{self, ocr};
+use crate::platform::{self, ocr, system};
 use crate::screenshot::Frozen;
 use crate::settings::{RecordOptions, Settings};
 use crate::state;
@@ -46,8 +47,10 @@ const UNDO: usize = 11;
 const REDO: usize = 12;
 
 struct Overlay {
-    picture: Rc<Frozen>,
+    picture: Arc<Frozen>,
     bitmap: Option<Bitmap>,
+    /// The place of a window shown without what covered it, and the picture before that.
+    alone: Option<(Rect, Arc<Frozen>)>,
     model: Model,
     drawing: Drawing,
     tool: Option<Tool>,
@@ -73,7 +76,7 @@ pub type Again = Rc<Cell<Option<Rect>>>;
 /// A mouse position over nothing.
 const AWAY: (f32, f32) = (-1e6, -1e6);
 
-pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo], settings: &Settings, again: Again) -> platform::Result<Window> {
+pub fn open(picture: Arc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo], settings: &Settings, again: Again) -> platform::Result<Window> {
     let (x, y) = picture.origin;
     let (w, h) = (picture.w, picture.h);
     let view = Overlay {
@@ -89,6 +92,7 @@ pub fn open(picture: Rc<Frozen>, monitors: &[MonitorInfo], windows: &[WindowInfo
         scales: monitors.iter().map(|m| m.scale).collect(),
         windows: windows.iter().map(|w| WindowInfo { rect: Rect { x: w.rect.x - x, y: w.rect.y - y, ..w.rect }, ..*w }).collect(),
         picture,
+        alone: None,
         options: settings.record.clone(),
         show_options: false,
         devices: Devices::default(),
@@ -117,6 +121,33 @@ impl Overlay {
     /// The window that is exactly selected. Its part outside the desktop cannot be.
     fn chosen_window(&self, sel: Rect) -> Option<isize> {
         self.windows.iter().find(|w| model::whole(w.rect, self.model.desktop()) == Some(sel)).map(|w| w.handle)
+    }
+
+    /// Shows the chosen window without what lies over it, like a video of it.
+    fn uncover(&mut self) {
+        self.cover();
+        let Some(w) = self.model.selection().and_then(|s| self.chosen_window(s)) else { return };
+        let Some(rect) = self.windows.iter().find(|i| i.handle == w).map(|i| i.rect).filter(|_| is_covered(w, &self.windows)) else { return };
+        let place = self.on_desktop(rect);
+        if let Some(image) = system::window_picture(w, place) {
+            let alone = Arc::new(self.picture.with(&image, (place.x, place.y)));
+            let before = std::mem::replace(&mut self.picture, alone);
+            self.alone = Some((rect, before));
+            self.picture_changed();
+        }
+    }
+
+    /// Back to the desktop as it was.
+    fn cover(&mut self) {
+        if let Some((_, before)) = self.alone.take() {
+            self.picture = before;
+            self.picture_changed();
+        }
+    }
+
+    fn picture_changed(&mut self) {
+        self.bitmap = None;
+        post(Msg::Picture(self.picture.clone()));
     }
 
     fn on_desktop(&self, r: Rect) -> Rect {
@@ -212,6 +243,7 @@ impl Overlay {
         let Some(r) = self.again.take() else { return };
         if self.drawing.is_empty() && !self.model.dragging() {
             self.model.choose(Rect { x: r.x - self.picture.origin.0, y: r.y - self.picture.origin.1, ..r });
+            self.uncover();
         }
     }
 
@@ -556,7 +588,14 @@ impl Overlay {
             self.model.release();
             if let Some(w) = self.under(ui.input.mouse).filter(|_| clicked).map(|w| w.rect) {
                 self.model.choose(w);
+                self.uncover();
             }
+        }
+        // Elsewhere the window would be cut off where the selection goes on.
+        if let (Some((r, _)), Some(s), true) = (&self.alone, self.model.selection(), self.drawing.is_empty())
+            && (s.x < r.x || s.y < r.y || s.right() > r.right() || s.bottom() > r.bottom())
+        {
+            self.cover();
         }
         if !ui.over_control {
             ui.pointer = match self.model.hit(at, reach) {
@@ -773,14 +812,15 @@ mod pictures {
             monitors: vec![Rect { x: 0, y: 0, w: 900, h: 640 }],
             scales: vec![1.0],
             windows: Vec::new(),
-            picture: Rc::new(Frozen { origin: (0, 0), w: 900, h: 640, bgra: vec![200; 900 * 640 * 4] }),
+            picture: Arc::new(Frozen { origin: (0, 0), w: 900, h: 640, bgra: vec![200; 900 * 640 * 4] }),
+            alone: None,
             options: RecordOptions::default(),
             show_options: false,
             devices: Devices::default(),
             codes: Codes::default(),
             again: Again::default(),
         };
-        let frozen = Rc::get_mut(&mut view.picture).unwrap();
+        let frozen = Arc::get_mut(&mut view.picture).unwrap();
         for y in 0..h as usize {
             let row = w as usize * 4;
             frozen.bgra[(y + 40) * 3600 + 400..][..row].copy_from_slice(&image.bgra[y * row..][..row]);
@@ -800,7 +840,7 @@ mod pictures {
     fn view(name: &str, watermark: Watermark, show_options: bool) {
         let (w, h) = (900, 640);
         let bgra = (0..w * h).flat_map(|i| [(i % w / 6) as u8, 120, (i / w / 4) as u8, 255]).collect();
-        let picture = Rc::new(Frozen { origin: (0, 0), w, h, bgra });
+        let picture = Arc::new(Frozen { origin: (0, 0), w, h, bgra });
         let desktop = Rect { x: 0, y: 0, w, h };
         let mut model = Model::new(desktop);
         model.press((60, 50), 5);
@@ -829,6 +869,7 @@ mod pictures {
             scales: vec![1.0],
             windows: Vec::new(),
             picture,
+            alone: None,
             options: RecordOptions::default(),
             show_options,
             devices: Devices::default(),

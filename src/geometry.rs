@@ -34,6 +34,13 @@ pub struct WindowInfo {
     pub rect: Rect,
 }
 
+/// Whether another window lies over a part of `window`. The top one is first.
+pub fn is_covered(window: isize, windows: &[WindowInfo]) -> bool {
+    let Some(at) = windows.iter().position(|w| w.handle == window) else { return false };
+    let r = windows[at].rect;
+    windows[..at].iter().any(|w| w.rect.x < r.right() && r.x < w.rect.right() && w.rect.y < r.bottom() && r.y < w.rect.bottom())
+}
+
 /// Why a selection cannot be recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RecordBlock {
@@ -208,6 +215,13 @@ mod tests {
     fn finds_the_monitor_left_of_primary() {
         assert_eq!(monitor_containing(r(-500, 10, 400, 300), &MONS), Some(1));
         assert_eq!(monitor_containing(r(-50, 0, 100, 100), &MONS), None);
+    }
+
+    #[test]
+    fn a_window_is_covered_only_by_those_above_it() {
+        let w = |handle, x| WindowInfo { handle, rect: r(x, 0, 100, 100) };
+        let windows = [w(1, 0), w(2, 50), w(3, 200), w(4, 300)];
+        assert_eq!([1, 2, 3, 4, 5].map(|h| is_covered(h, &windows)), [false, true, false, false, false]);
     }
 
     #[test]

@@ -10,6 +10,7 @@
 ## What it does
 
 - **Screenshots:** press PrtSc, drag an area, then save it as PNG or JPEG, or copy it.
+- **Screenshot of one window** (Windows): click a window instead of dragging. Other windows that lie over it are left out.
 - **Drawing:** arrows, lines, frames, ellipses, a pen, a highlighter, text and numbered steps in six colors and three sizes, or coarse squares that hide a part of the picture. Finished shapes can be moved.
 - **Watermark:** repeat your own text over the whole screenshot, for example the name of the person you send it to. If the picture gets around, you can tell whose copy it was. Off by default.
 - **Pin to the desktop:** keep a screenshot in a small window above the others, for example to copy something from it. Later screenshots and videos show it too, except videos on a Mac.

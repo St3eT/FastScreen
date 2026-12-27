@@ -23,6 +23,22 @@ pub struct Frozen {
 }
 
 impl Frozen {
+    /// The same desktop with `image` at `at`, in screen pixels.
+    pub fn with(&self, image: &Image, at: (i32, i32)) -> Frozen {
+        let mut bgra = self.bgra.clone();
+        let (x, y) = (at.0 - self.origin.0, at.1 - self.origin.1);
+        let (left, right) = (x.max(0), (x + image.w as i32).min(self.w));
+        for row in y.max(0)..(y + image.h as i32).min(self.h) {
+            if left < right {
+                let from = (((row - y) * image.w as i32 + left - x) * 4) as usize;
+                let to = ((row * self.w + left) * 4) as usize;
+                let n = ((right - left) * 4) as usize;
+                bgra[to..to + n].copy_from_slice(&image.bgra[from..from + n]);
+            }
+        }
+        Frozen { bgra, ..*self }
+    }
+
     /// `r` is in screen pixels; anything outside the desktop is left out.
     pub fn crop(&self, r: Rect) -> Image {
         let (left, top) = ((r.x - self.origin.0).max(0), (r.y - self.origin.1).max(0));
@@ -99,6 +115,15 @@ mod tests {
             }
         }
         Frozen { origin: (-2, -1), w: 4, h: 3, bgra }
+    }
+
+    #[test]
+    fn picture_over_the_desktop_is_cut_at_its_edges() {
+        let image = Image { w: 3, h: 2, bgra: (1..=6).flat_map(|i| [200 + i; 4]).collect() };
+        let blue = |at| desktop().with(&image, at).bgra.chunks(4).map(|p| p[0]).collect::<Vec<_>>();
+        assert_eq!(blue((-1, 0)), [0, 1, 2, 3, 0, 201, 202, 203, 0, 204, 205, 206]);
+        assert_eq!(blue((-3, -2)), [205, 206, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]);
+        assert_eq!(blue((50, 0)), [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]);
     }
 
     #[test]

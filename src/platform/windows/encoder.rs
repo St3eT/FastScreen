@@ -3,13 +3,17 @@
 use std::mem::ManuallyDrop;
 use std::path::Path;
 use std::sync::Once;
+use std::sync::mpsc::{Sender, channel};
+use std::time::Duration;
 
 use windows::Win32::Foundation::RECT;
+use windows::Win32::Graphics::Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_11_1};
 use windows::Win32::Graphics::Direct3D11::*;
 use windows::Win32::Graphics::Dxgi::Common::DXGI_RATIONAL;
 use windows::Win32::Media::MediaFoundation::*;
 use windows::Win32::System::Com::CoIncrementMTAUsage;
-use windows::core::{GUID, HSTRING, Interface};
+use windows::Win32::UI::Shell::SHCreateMemStream;
+use windows::core::{GUID, HSTRING, Interface, PCWSTR};
 
 use super::video::{Source, size};
 use crate::geometry::{Rect, letterbox};
@@ -78,10 +82,11 @@ pub(super) fn audio_type(subtype: &GUID, bytes_per_second: u32) -> Res<IMFMediaT
 impl Encoder {
     /// Uses the graphics card and falls back to the processor.
     pub fn create(path: &Path, config: &VideoConfig, source: &Source) -> Res<Self> {
-        Self::open(path, config, &source.device, true).or_else(|_| Self::open(path, config, &source.device, false))
+        Self::open(Some(path), config, &source.device, true).or_else(|_| Self::open(Some(path), config, &source.device, false))
     }
 
-    fn open(path: &Path, c: &VideoConfig, device: &ID3D11Device, hardware: bool) -> Res<Self> {
+    /// Without a path the video would stay in memory.
+    fn open(path: Option<&Path>, c: &VideoConfig, device: &ID3D11Device, hardware: bool) -> Res<Self> {
         unsafe {
             let (mut token, mut manager) = (0, None);
             MFCreateDXGIDeviceManager(&mut token, &mut manager)?;
@@ -95,7 +100,13 @@ impl Encoder {
             if hardware {
                 options.SetUnknown(&MF_SINK_WRITER_D3D_MANAGER, &manager)?;
             }
-            let writer = MFCreateSinkWriterFromURL(&HSTRING::from(path), None, &options)?;
+            let writer = match path {
+                Some(path) => MFCreateSinkWriterFromURL(&HSTRING::from(path), None, &options)?,
+                None => {
+                    let memory = SHCreateMemStream(None).ok_or("no memory")?;
+                    MFCreateSinkWriterFromURL(PCWSTR::null(), &MFCreateMFByteStreamOnStream(&memory)?, &options)?
+                }
+            };
 
             let output = video_type(&MFVideoFormat_H264, c)?;
             output.SetUINT32(&MF_MT_AVG_BITRATE, c.bitrate)?;
@@ -234,6 +245,37 @@ impl Converter {
         }
         Ok(())
     }
+}
+
+/// Keeps the drivers of the graphics card loaded until dropped, so that a
+/// recording starts sooner.
+pub struct Warm(#[expect(dead_code, reason = "closes when dropped")] Sender<()>);
+
+/// Loads them in the background.
+pub fn warm() -> Warm {
+    let (open, closed) = channel::<()>();
+    std::thread::spawn(move || {
+        // The selection is drawn first.
+        if closed.recv_timeout(Duration::from_millis(150)) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) {
+            let device = rehearse();
+            let _ = closed.recv();
+            drop(device);
+        }
+    });
+    Warm(open)
+}
+
+/// Opens an encoder for nothing. The first one takes the longest.
+fn rehearse() -> Res<ID3D11Device> {
+    load();
+    let mut device = None;
+    let levels = [D3D_FEATURE_LEVEL_11_1, D3D_FEATURE_LEVEL_11_0];
+    unsafe { D3D11CreateDevice(None, D3D_DRIVER_TYPE_HARDWARE, Default::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, Some(&levels), D3D11_SDK_VERSION, Some(&mut device), None, None)? };
+    let device = device.ok_or("no device")?;
+    let _ = unsafe { device.cast::<ID3D11Multithread>()?.SetMultithreadProtected(true) };
+    let config = VideoConfig { size: (640, 480), fps: 30, bitrate: 1_000_000, audio_bytes: Some(16_000) };
+    drop(Encoder::open(None, &config, &device, true));
+    Ok(device)
 }
 
 /// Loads COM and Media Foundation once for the whole process. Unloading them

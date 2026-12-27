@@ -12,6 +12,13 @@ use crate::timeline::SECOND;
 
 pub fn load() {}
 
+/// Nothing to prepare here.
+pub struct Warm;
+
+pub fn warm() -> Warm {
+    Warm
+}
+
 struct Running {
     child: Child,
     video: ChildStdin,

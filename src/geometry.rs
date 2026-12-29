@@ -114,6 +114,20 @@ pub fn toolbar_position(sel: Rect, bar: (i32, i32), monitor: Rect) -> (i32, i32)
     (x, y)
 }
 
+/// Like [`toolbar_position`], with the last button at the corner where the mouse
+/// ended. `corner` says whether that is on the left and at the top.
+pub fn toolbar_at_corner(sel: Rect, bar: (i32, i32), button: i32, corner: (bool, bool), monitor: Rect) -> (i32, i32) {
+    let (mut x, mut y) = toolbar_position(sel, bar, monitor);
+    if corner.0 {
+        x = (sel.x + button - bar.0).max(monitor.x + MARGIN).min(x);
+    }
+    let above = sel.y - bar.1 - MARGIN;
+    if corner.1 && above >= monitor.y {
+        y = above;
+    }
+    (x, y)
+}
+
 /// Top-left corner of the drawing tools: right of the selection, else left, else inside.
 /// Never over `bar`, the toolbar.
 pub fn tools_position(sel: Rect, tools: (i32, i32), bar: Rect, monitor: Rect) -> (i32, i32) {
@@ -222,6 +236,19 @@ mod tests {
         let w = |handle, x| WindowInfo { handle, rect: r(x, 0, 100, 100) };
         let windows = [w(1, 0), w(2, 50), w(3, 200), w(4, 300)];
         assert_eq!([1, 2, 3, 4, 5].map(|h| is_covered(h, &windows)), [false, true, false, false, false]);
+    }
+
+    #[test]
+    fn last_button_is_where_the_mouse_ended() {
+        let (m, bar) = (MONS[0], (300, 40));
+        let sel = r(800, 300, 600, 400);
+        let at = |corner| toolbar_at_corner(sel, bar, 80, corner, m);
+        assert_eq!(at((false, false)), toolbar_position(sel, bar, m));
+        assert_eq!(at((true, false)), (580, 708));
+        assert_eq!(at((false, true)), (1100, 252));
+        assert_eq!(at((true, true)), (580, 252));
+        // No room: stays on the monitor.
+        assert_eq!(toolbar_at_corner(r(0, 0, 600, 400), bar, 80, (true, true), m), (8, 408));
     }
 
     #[test]

@@ -2,6 +2,10 @@
 
 Every version has its own section here. Its text becomes the description of the GitHub release.
 
+## 1.6.2
+
+- **Copy** is now the button closest to the mouse. The buttons are in a new order and appear at the corner where you finished dragging, also at the top and on the left. Close is at the far end.
+
 ## 1.6.1
 
 - A recording answers at once: the frame and the panel appear right after you start it, gray until the first picture is in. On Windows it also starts sooner, because the video encoder is prepared while you select.

@@ -20,6 +20,8 @@ pub struct Model {
     desktop: Rect,
     selection: Option<Rect>,
     drag: Option<Drag>,
+    /// Whether the mouse ended on the left and at the top when the area was drawn.
+    corner: (bool, bool),
 }
 
 fn clamp(p: (i32, i32), r: Rect) -> (i32, i32) {
@@ -28,11 +30,15 @@ fn clamp(p: (i32, i32), r: Rect) -> (i32, i32) {
 
 impl Model {
     pub fn new(desktop: Rect) -> Self {
-        Self { desktop, selection: None, drag: None }
+        Self { desktop, selection: None, drag: None, corner: (false, false) }
     }
 
     pub fn selection(&self) -> Option<Rect> {
         self.selection
+    }
+
+    pub fn corner(&self) -> (bool, bool) {
+        self.corner
     }
 
     pub fn dragging(&self) -> bool {
@@ -70,7 +76,12 @@ impl Model {
         match &self.drag {
             None => {}
             Some(Drag::New { from, previous }) => {
-                self.selection = from_drag(*from, clamp(p, d)).or(*previous);
+                if let Some(new) = from_drag(*from, clamp(p, d)) {
+                    self.selection = Some(new);
+                    self.corner = (p.0 < from.0, p.1 < from.1);
+                } else {
+                    self.selection = *previous;
+                }
             }
             Some(Drag::Move { from, start }) => {
                 let x = (start.x + p.0 - from.0).clamp(d.x, d.right() - start.w);
@@ -101,6 +112,7 @@ impl Model {
 
     /// Selects a whole window that was clicked.
     pub fn choose(&mut self, r: Rect) {
+        self.corner = (false, false);
         self.selection = whole(r, self.desktop).or(self.selection);
     }
 

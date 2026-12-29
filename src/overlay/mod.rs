@@ -12,7 +12,7 @@ use std::sync::Arc;
 use crate::app::{Msg, post};
 use crate::code;
 use crate::controls::{Devices, options_height, options_panel};
-use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, is_covered, toolbar_position, tools_position};
+use crate::geometry::{MARGIN, MIN_VIDEO, MonitorInfo, Rect, WindowInfo, RecordBlock, can_record, is_covered, toolbar_at_corner, tools_position};
 use crate::i18n::{t, tf};
 use crate::platform::{self, ocr, system};
 use crate::screenshot::Frozen;
@@ -204,7 +204,8 @@ impl Overlay {
         let w = measure(&label, Font::Text, ui.s(TEXT), None).0 + ui.s(16.0);
         let h = ui.s(24.0);
         let top = self.monitors[self.monitor(sel)].y as f32;
-        let y = if s.y - h - ui.s(8.0) >= top { s.y - h - ui.s(8.0) } else { s.y + ui.s(8.0) };
+        // The buttons are above when the mouse ended there.
+        let y = if s.y - h - ui.s(8.0) >= top && !self.model.corner().1 { s.y - h - ui.s(8.0) } else { s.y + ui.s(8.0) };
         let r = R::new(s.x, y, w, h);
         c.fill_round(r, ui.s(4.0), 0x1B1C1F);
         c.text(r, &label, Font::Text, ui.s(TEXT), Align::Center, 0xFFFFFF);
@@ -450,15 +451,16 @@ impl Overlay {
     fn toolbar(&mut self, ui: &mut Ui, sel: Rect, monitor: Rect) {
         let allowed = self.recordable(sel);
         let (pad, h) = (ui.s(6.0), ui.s(32.0));
-        let labels = [t("bar_save"), t("bar_copy"), "", "", t("bar_record"), "", ""];
+        // Copying is used the most, so it is the closest to the mouse.
+        let labels = ["", "", t("bar_record"), "", "", t("bar_save"), t("bar_copy")];
         let mut widths = labels.map(|l| if l.is_empty() { h } else { ui.button_width(true, l) });
         let gap = ui.s(4.0);
         if !ocr::AVAILABLE {
             // Takes no room, not even the gap.
-            widths[2] = -gap;
+            widths[4] = -gap;
         }
         let size = (widths.iter().sum::<f32>() + gap * 6.0 + pad * 2.0, h + pad * 2.0);
-        let (x, y) = toolbar_position(sel, (size.0 as i32, size.1 as i32), monitor);
+        let (x, y) = toolbar_at_corner(sel, (size.0 as i32, size.1 as i32), (widths[6] + pad) as i32, self.model.corner(), monitor);
         let bar = R::new(x as f32, y as f32, size.0, size.1);
         let (tools, colors) = Self::tools_places(ui, sel, bar, monitor);
         let mouse = ui.input.mouse;
@@ -478,36 +480,36 @@ impl Overlay {
             r
         };
         let place = self.on_desktop(sel);
-        if ui.icon_button(slot(0), Some((Icon::Save, p.text)), labels[0], ButtonKind::Flat) {
-            self.save(sel);
+        if ui.icon_button(slot(0), Some((Icon::Close, p.text)), labels[0], ButtonKind::Flat) {
+            post(Msg::Input(state::Input::Cancel));
         }
-        if ui.icon_button(slot(1), Some((Icon::Copy, p.text)), labels[1], ButtonKind::Flat) {
-            self.copy(sel);
-        }
-        let text = slot(2);
-        if ocr::AVAILABLE && ui.icon_button(text, Some((Icon::Text, p.text)), "", ButtonKind::Flat) {
-            post(Msg::ReadText(place));
-        }
-        let pin = slot(3);
-        if ui.icon_button(pin, Some((Icon::Pin, p.text)), "", ButtonKind::Flat) {
-            self.pin(sel);
-        }
-        let record = slot(4);
-        let kind = if allowed.is_ok() { ButtonKind::Flat } else { ButtonKind::Disabled };
-        if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[4], kind)
-            && let Ok(m) = &allowed
-        {
-            post(Msg::Record(place, *m, self.chosen_window(sel)));
-        }
-        if ui.icon_button(slot(5), Some((Icon::Settings, p.text)), "", ButtonKind::Flat) {
+        if ui.icon_button(slot(1), Some((Icon::Settings, p.text)), labels[1], ButtonKind::Flat) {
             self.end_watermark();
             self.show_options = !self.show_options;
             if self.show_options {
                 self.devices = Devices::connected();
             }
         }
-        if ui.icon_button(slot(6), Some((Icon::Close, p.text)), "", ButtonKind::Flat) {
-            post(Msg::Input(state::Input::Cancel));
+        let record = slot(2);
+        let kind = if allowed.is_ok() { ButtonKind::Flat } else { ButtonKind::Disabled };
+        if ui.icon_button(record, Some((Icon::Record, p.danger)), labels[2], kind)
+            && let Ok(m) = &allowed
+        {
+            post(Msg::Record(place, *m, self.chosen_window(sel)));
+        }
+        let pin = slot(3);
+        if ui.icon_button(pin, Some((Icon::Pin, p.text)), labels[3], ButtonKind::Flat) {
+            self.pin(sel);
+        }
+        let text = slot(4);
+        if ocr::AVAILABLE && ui.icon_button(text, Some((Icon::Text, p.text)), labels[4], ButtonKind::Flat) {
+            post(Msg::ReadText(place));
+        }
+        if ui.icon_button(slot(5), Some((Icon::Save, p.text)), labels[5], ButtonKind::Flat) {
+            self.save(sel);
+        }
+        if ui.icon_button(slot(6), Some((Icon::Copy, p.text)), labels[6], ButtonKind::Flat) {
+            self.copy(sel);
         }
 
         let margin = MARGIN as f32;
